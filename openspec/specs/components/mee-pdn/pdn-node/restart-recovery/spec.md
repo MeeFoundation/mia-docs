@@ -113,7 +113,7 @@ Invites minted and not yet consumed, ceremonies in flight, and the in-memory boo
 - **THEN** it is refused, as an unknown secret is refused
 
 ### Requirement: A restarted runtime re-derives each hosted identity from its PMS
-At spawn, a runtime SHALL host every identity whose subdirectory holds a hosting record and whose store holds the PMS replica that record names, each with stores of its own, by opening that identity's PMS from the replica that identity already holds and performing the same registration a newly created identity performs: the PMS arms session classification, the identity enters the hosted set, and its armer begins. Everything else SHALL be re-derived from the PMS rather than recorded: the identity's pods from its pod records and the tickets beside them, opened by the armer's first sweep, as the [pods](../pods/spec.md) spec states. A contact re-derived this way that names this node's own address SHALL be reached inside the process. Recovery SHALL require no peer, no ceremony, and no network.
+At spawn, a runtime SHALL host every identity whose subdirectory holds a hosting record and whose store holds the PMS replica that record names, each with stores of its own, by opening that identity's PMS from the replica that identity already holds and performing the same registration a newly created identity performs: the PMS arms session classification, the identity enters the hosted set, and its armer begins. Everything else SHALL be re-derived from the PMS rather than recorded: the identity's pods from its pod records and the tickets beside them, opened by the armer's first sweep, as the [pods](../pods/spec.md) spec states. The spawn SHALL return only once that first sweep has run for every identity it hosted again, so a host's first call after it finds each recorded pod open. A sweep that fails to open a pod, on a full disk for instance, SHALL neither fail the spawn nor hold it: a later sweep tries again. The sweep opens a pod's stores and starts their sync, and waits for no session with a peer. A contact re-derived this way that names this node's own address SHALL be reached inside the process. Recovery SHALL require no peer, no ceremony, and no network.
 
 **Example:** Alice's runtime restarts on its storage directory; she is a member of "Family", whose pod id is `ad58a3faa04cdc5576c8dc5823a347c6`.
 
@@ -121,12 +121,16 @@ At spawn, a runtime SHALL host every identity whose subdirectory holds a hosting
 |---|---|---|
 | Alice, hosted | `identities/<alice-hex>/pms`, naming her PMS | before spawn returns |
 | her device set and identity key | `devices/` and `identity-key` in her PMS | before spawn returns |
-| "Family" | `pods/ad58a3faa04cdc5576c8dc5823a347c6/1` and the pod's tickets in her PMS | the armer's first sweep |
+| "Family" | `pods/ad58a3faa04cdc5576c8dc5823a347c6/1` and the pod's tickets in her PMS | the armer's first sweep, before spawn returns |
 | every record above is on Alice's own disk, so no peer has to answer | | |
 
 #### Scenario: An identity comes back hosted
 - **WHEN** a runtime restarts on a directory recording one hosted identity
 - **THEN** that identity is reported as hosted, its PMS reads as before the restart, and no ceremony was performed to get there
+
+#### Scenario: A pod's records read as soon as the spawn returns
+- **WHEN** a runtime restarts on a directory recording an identity that placed a record in its pod
+- **THEN** the first read of that record after the spawn returns answers its payload, with no peer reached
 
 #### Scenario: Several identities on one node each come back
 - **WHEN** a runtime hosting two identities, each a member of a pod of its own, restarts
