@@ -28,7 +28,7 @@ Every scenario in this change's deltas is a test of `crates/graph-query-engine`,
 - [x] 3.2 The crate passes mee-pdn's toolchain, lints and dependency policy (`rust-toolchain.toml`, `clippy.toml`, `deny.toml`): clippy with the workspace's lints, `cargo fmt --check` and `cargo doc` clean on the pinned toolchain; every crate it adds comes from crates.io under a license `deny.toml` allows, and CI's `cargo deny check` checks advisories
 - [x] 3.3 The crate pins LadybugDB, `lbug = "=0.22.1"`, chosen for its vector index on Android, and no type of LadybugDB's is in its interface (D8)
 - [x] 3.4 A binary built against the crate for Android links the vector extension and searches an index (design, Risks): pdn-agent's Android app, built against the crate in mee-pdn, indexed 584 texts and answered from vector search on a phone (RMX3710)
-- [ ] 3.5 The release `v0.22.1-mee.1` of MeeFoundation/ladybug is published, public and immutable, its Android archive checked on a phone before publishing; mee-pdn's CI builds and tests the crate against it
+- [x] 3.5 The release `v0.22.1-mee.1` of MeeFoundation/ladybug is published, public and immutable, its Android archive checked on a phone before publishing; mee-pdn's CI builds and tests the crate against it
 
 ## 4. Gates
 
