@@ -59,7 +59,7 @@ The engine SHALL carry the graph database's vector search in its own build, on e
 
 ### Requirement: An index is kept on its device until its owner deletes it
 
-An index SHALL be held by the device it was made on and SHALL NOT sync. It SHALL be kept, with its entries, under a name its owner gives it, across restarts of the app, until its owner deletes it. An owner SHALL open a kept index by its name and find it as it left it, its dimension included. Deleting an index SHALL leave nothing of it on the device. Keeping an index in step with the data its entries were made from is its owner's, not the engine's.
+An index SHALL be held by the device it was made on and SHALL NOT sync. It SHALL be kept, with its entries, in the directory the library client names ([storage](../storage/spec.md)), under a name its owner gives it, across restarts of the app, until its owner deletes it. An owner SHALL open a kept index by its name and find it as it left it, its dimension included. Deleting an index SHALL leave nothing of it on the device. Keeping an index in step with the data its entries were made from is its owner's, not the engine's.
 
 **Example:** Alice's phone and her laptop each keep an index of their own, made from what each device holds. When the app on the phone restarts, its owner opens the phone's index by its name, with all its entries, and makes no vector again; when the owner deletes it, its files are gone.
 

@@ -91,6 +91,17 @@ A write SHALL carry nodes and relations. Each node SHALL have an id of the clien
 - **WHEN** a client writes a node with Bob as its author, and Alice reads its zone
 - **THEN** the node's author is Bob, and its client is the one whose zone it is in
 
+### Requirement: A client reads what its zone holds
+
+A client SHALL be able to read the keys its zone holds in a partition, each with the revision the client wrote it with, where it wrote one. A revision is the client's own string, and the engine stores it as given and gives it no meaning. A client SHALL read only its own zone's keys this way. The graph is kept across restarts ([storage](../storage/spec.md)), so this is how a client brings its zone in step with its data after a start: it writes the keys whose revision moved, and removes the keys it no longer holds.
+
+**Example:** after a restart, the notes pod-tool of "Ginger" holds `n1` at revision 4 and `n3` at revision 1. The graph holds `n1` at revision 3 and `n2` at revision 2. The pod-tool writes `n1` and `n3`, and removes `n2`.
+
+#### Scenario: A client reads its keys and their revisions
+
+- **WHEN** a client writes the keys `n1` at revision 3 and `n2` at revision 2 into a partition, and another client writes `m1` into the same partition
+- **THEN** the first client reads `n1` at 3 and `n2` at 2, and no `m1`
+
 ### Requirement: What does not fit is left out and reported
 
 The engine SHALL leave out of the graph, and report to the writer as left out:
@@ -146,7 +157,7 @@ A write of many keys at once into zones that hold nothing yet SHALL load in one 
 
 #### Scenario: A bulk load that cannot stage its files falls back to one key at a time
 
-- **WHEN** 40 notes are written at once into a zone that holds nothing yet, at a threshold of 10, and the temporary directory cannot hold the bulk load's files, as on a full disk
+- **WHEN** 40 notes are written at once into a zone that holds nothing yet, at a threshold of 10, and the graph's directory cannot hold the bulk load's files, as on a full disk
 - **THEN** the 40 keys are applied one at a time, and each note is read once
 
 ### Requirement: Partitions are the application's

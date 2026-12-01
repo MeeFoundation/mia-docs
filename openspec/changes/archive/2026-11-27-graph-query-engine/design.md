@@ -1,10 +1,10 @@
-> **Created by Claude, awaiting proofread.** Not reviewed by a human - do not submit or circulate as approved.
+> Proofread by Max. Edited since to describe the crate as this change implements it, with no earlier version to migrate from; the edits await proofread.
 
 ## Context
 
-[ADR-0019](../../../specs/architecture/adr/0019-pods-read-through-a-graph-query-engine.md) puts a graph query engine between the graph database and all code that uses it. The engine is the crate `crates/graph-query-engine`. After the changes the Migration Plan lists, it is laid out like this:
+[ADR-0019](../../../specs/architecture/adr/0019-pods-read-through-a-graph-query-engine.md) puts a graph query engine between the graph database and all code that uses it. The engine is the crate `crates/graph-query-engine`, laid out like this:
 
-- `src/db.rs` holds the graph on LadybugDB: the registrations of its clients, the writes, the bulk load, the queries, the loading of the registry and the read handles.
+- `src/db.rs` holds the graph on LadybugDB, in the directory its library client names: the registrations of its clients, the writes, the bulk load, the queries, the loading of the registry and the read handles.
 - `src/materialize.rs` holds the write interface's types: a client's registration and ontology, nodes, relations, and the report of what a write left out.
 - `src/lib.rs` holds the read interfaces and the types they return; `src/ontology.rs` the registry, `src/shape.rs` shapes, `src/query.rs` the query builder and `src/conform.rs` the check of a value against a shape.
 - `src/vector.rs` holds the vector index.
@@ -12,7 +12,7 @@
 
 Every scenario in this change's deltas is a test of the crate, on clients its tests define, and the crate's tests need no application.
 
-The code in the open pull request is the earlier prototype, in which the engine read records and brought the graph up to date before each read. This specification leads the code: the crate changes to it before it merges (Migration Plan).
+This specification leads the code: the crate is implemented, tested and reviewed against it, and the tasks list that work.
 
 ## Goals / Non-Goals
 
@@ -30,7 +30,7 @@ A client writes its data into the engine through the materialization interface, 
 
 **Rejected alternatives:**
 
-- The engine reading each zone's records through an interface the application implements, and bringing the graph up to date before it answers. This was the prototype.
+- The engine reading each zone's records through an interface the application implements,, and bringing the graph up to date before it answers.
   - **Cons:** the engine calls out to its clients, like a database that calls a service for its data. It must know when records change, and a read waits for the catch-up. The pod-tool is the first to get a change, so it is the one to write it.
 - Every record a node of its own, with no key.
   - **Cons:** an edited note is read twice, as it was and as it is, and every reader has to work out which is current.
@@ -46,23 +46,27 @@ The application makes a graph and decides what it holds: in the app, one graph p
 - A graph per pod.
   - **Cons:** a query across pods becomes one query per pod, merged by the reader, and most of each graph is overhead, a pod being small.
 
-### D3. The graph is held in memory
+### D3. The graph is kept on disk, in a directory the library client names
 
-The graph lives in memory, in the process that uses it. Nothing of it is kept across a restart, and nothing needs recovering after a kill. After a start, each client writes its data into the graph again, in bulk (D4).
+The graph and every vector index are kept in one directory that the library client names when it opens the graph, and they survive a restart as they were written. The engine derives no location and reads none from the environment: the library client knows its sandbox. It writes nothing outside the directory, and a bulk load stages its files there too. On Android, the app names a directory under `getFilesDir()`, its private storage, and the directory's absolute path crosses the uniFFI interface as a string, as mee-core's agent takes its database file (`MeeAgentConfig.ds_url`) and mee-pdn's mobile host takes its storage directory. The SDK exports the engine over uniFFI; this change does not touch it. A key's write or removal is one transaction and survives a kill whole or not at all; a bulk load cut short by a kill is found, when the graph is opened again, as if it never ran. After a start, a client reads the keys its zone holds, each with the revision it wrote it with, and writes and removes what changed (materialization interface).
 
-**Example:** the app starts on Alice's phone. Its pod-tools write what they hold of "Ginger" and "Travel" into a new graph. When the app is killed, the graph goes with it.
+**Example:** the app starts on Alice's phone and opens the graph in `files/graph`. Her screen reads the notes of "Ginger" at once, as they were before the restart; the notes pod-tool reads its keys and revisions, writes the 2 notes that arrived while the app was closed, and removes the one Bob deleted.
 
 **Rejected alternatives:**
 
-- A graph kept on disk across restarts.
-  - **Pros:** a start writes no backlog.
-  - **Cons:** after a kill, each client needs a way to tell how far the graph got, and what it holds that the client no longer does. Open (Open Questions).
+- The graph held in memory and written again after every start.
+  - **Pros:** nothing to recover after a kill, and nothing on disk to protect.
+  - **Cons:** every start writes every client's whole backlog, and a read before the clients have written sees less.
+- The engine choosing the location, such as the process's temporary directory.
+  - **Cons:** on Android, Rust's temporary directory is `/data/local/tmp`, outside the app's private storage, and the engine cannot know the app's sandbox.
+- A file handle passed across the uniFFI interface instead of a path.
+  - **Cons:** uniFFI carries no file or directory type, the graph and its indexes are several files, and LadybugDB opens a database by path.
 
 ### D4. Many keys written at once load in bulk; otherwise one key per transaction
 
-A write of many keys at once into zones that hold nothing yet loads in one bulk load when it brings at least 32 nodes: rows are staged as CSV files in a temporary directory and copied into the graph's tables. Every other key is applied in a transaction of its own, its nodes and relations together. A bulk load that fails clears what it loaded, and its keys are applied one at a time.
+A write of many keys at once into zones that hold nothing yet loads in one bulk load when it brings at least 32 nodes: rows are staged as CSV files in the graph's directory and copied into the graph's tables. Every other key is applied in a transaction of its own, its nodes and relations together. A bulk load that fails clears what it loaded, and its keys are applied one at a time.
 
-**Example:** after a start, the pod-tools write 500 pods of 10 notes each into an empty graph, and they load in one bulk load of 5,000 nodes. The note written next is applied on its own.
+**Example:** after the app is installed, the pod-tools write 500 pods of 10 notes each into an empty graph, and they load in one bulk load of 5,000 nodes. The note written next is applied on its own.
 
 **Rejected alternatives:**
 
@@ -101,7 +105,7 @@ A client registers with a graph before it writes, with its kind and its ontology
 
 **Rejected alternatives:**
 
-- One registry for the whole process. This was the prototype.
+- One registry for the whole process.
   - **Cons:** two graphs in one process share every registration, and a client registered for one is taken as registered for the other.
 - The engine carrying the ontologies of the pod-tools an application ships with.
   - **Pros:** no registration step for those pod-tools.
@@ -126,13 +130,13 @@ The crate is the only code that depends on LadybugDB. Its interfaces carry none 
 
 ### D9. Search by meaning is an index of its owner's, kept on its device
 
-A vector index is a store of its own, apart from the graph, made by an owner that hands it texts with vectors it made. The engine makes no vectors and holds no model. An index is kept in the device's storage under a name its owner gives it, under an HNSW index by cosine distance, takes entries after it is made, and stays across restarts until its owner deletes it; it never syncs. A search keeps 1,000 candidates as it walks the index: LadybugDB's default of 200 lost the best match among 50,000 vectors that an exact search ranked first, and 500 found it, at 9 ms a search against 5 ms on the bench machine.
+A vector index is a store of its own, apart from the graph, made by an owner that hands it texts with vectors it made. The engine makes no vectors and holds no model. An index is kept in the graph's directory (D3) under a name its owner gives it, under an HNSW index by cosine distance, takes entries after it is made, and stays across restarts until its owner deletes it; it never syncs. A search keeps 1,000 candidates as it walks the index: LadybugDB's default of 200 lost the best match among 50,000 vectors that an exact search ranked first, and 500 found it, at 9 ms a search against 5 ms on the bench machine.
 
 **Example:** an owner indexes the texts it derived from Alice's pods, with vectors made by its own model, and asks for the 10 nearest to a question's vector. It gets 10 entries, each with the partition, text and labels it gave. After the app restarts, it opens the index by its name and makes no vector again.
 
 **Rejected alternatives:**
 
-- An index in a temporary directory, removed when its owner lets go of it. This was the prototype.
+- An index in a temporary directory, removed when its owner lets go of it.
   - **Cons:** every start makes every vector again, a model run per text on a phone.
 - Vectors kept on the graph's nodes.
   - **Cons:** the graph holds what clients write, the same for every member who holds the same data. An index holds what one owner derived with one model and one model version, and differs from device to device.
@@ -187,19 +191,20 @@ Every write names its partition, and the engine gives a partition no meaning bey
 
 ## Operating conditions
 
-- **Several identities on one node** changes the outcome: the application makes each identity a graph of its own, and each client registers with each graph it writes (D2, D7).
+- **Several identities on one node** changes the outcome: the application makes each identity a graph of its own, in a directory of its own, and each client registers with each graph it writes (D2, D3, D7). A directory one open graph holds is refused to another (storage).
 - **One device or several** changes nothing in the engine. Each device's graph holds what its clients wrote; that the same data gives the same graph on every member's device is the clients' (Risks).
-- **The process ends without warning, the device restarts:** the graph is in memory (D3), so a kill loses nothing the clients do not hold, and the clients write their data again after the start. A vector index is kept on disk (D9). The scenarios test an index closed and opened again, not one killed in the middle of a write; what it holds after a kill is what LadybugDB recovers.
-- **The disk fills:** a bulk load stages its rows as files, and a full disk fails it. The engine then takes out what the load wrote and applies the keys one at a time, in memory (materialization interface, scenarios on a bulk load that fails). A vector index's writes fail with LadybugDB's error.
+- **The process ends without warning, the device restarts:** the graph and the indexes are on disk (D3). A key's write, a removal, a bulk load and an index entry cut short by the process's end are each found whole or not at all when the graph is opened again (storage). The clients then bring their zones in step with what they hold.
+- **The disk fills:** a bulk load stages its rows as files in the graph's directory, and a full disk fails it. The engine then takes out what the load wrote and applies the keys one at a time (materialization interface, scenarios on a bulk load that fails); those writes, and a vector index's, fail when the disk has no room left for them, and the writer is told.
 - **Clocks disagree, and step back:** the engine orders nodes by the time their client gives. Which edit of a key wins is the client's, decided before it writes.
-- **Membership moves:** which partitions a reader's handles are made for is the application's. A partition's data stays in the graph until its clients remove its keys or the process ends.
+- **Membership moves:** which partitions a reader's handles are made for is the application's. A partition's data stays in the graph until its clients remove its keys.
 - **An unstable connection, a device linking late:** no effect. The engine holds only what its clients write; what reaches the device later is written when it arrives.
 
 ## Risks / Trade-offs
 
 - **Partitions kept apart by a filter.** Every query of a shared graph is filtered by partition. A query path that misses the filter reads every partition on the device, so every read path has a test that a partition outside its scope contributes nothing.
 - **A client that writes differently on different devices** makes two members' graphs differ, and nothing detects it.
-- **A start writes the backlog.** After every start, the clients write all their data into the graph again, in bulk (D3, D4), and a read before they have written sees less.
+- **A graph on disk can fall out of step with its clients.** What changed while the app was closed reaches the graph only once its client writes it after the start (D3), and a client that does not read its keys back keeps what it has since dropped.
+- **The graph is protected by the app's sandbox, not encrypted by the engine.** On Android, other apps cannot read the app's private storage, and that is the files' protection for now. A desktop has no such sandbox (Open Questions).
 - **Data reaches the graph after its client has it.** Another client reads it some milliseconds later, a backlog longer. How a screen hides that is the UI's (ADR-0019).
 - **A vector index is scoped by its owner alone.** A search reaches every entry its owner put in, with no partition filter of the engine's. An owner that indexes a pod its reader may not read lets that reader search it.
 - **A kept vector index can fall out of step** with the data its entries were made from, and keeping it in step is its owner's.
@@ -208,25 +213,14 @@ Every write names its partition, and the engine gives a partition no meaning bey
 
 ## Migration Plan
 
-The crate is new, and nothing in mee-pdn depends on it or changes with it. The crate in the open pull request is the prototype, and changes to this design before it merges:
-
-- the record-source interface, the record type, version tracking, the catch-up before reads and the materialization callback go (D1);
-- clients register with a graph, with kind and ontology, in place of the process-wide registry (D7);
-- the write interface: write a key, remove a key, write many keys at once, each with the report of what was left out (D1, D4, D11);
-- a node id another key of the zone holds is left out (D11);
-- partitions are names the caller gives, the per-member nodes and the per-identity filter go (D13);
-- handles are made for partitions and read every zone in them, and finds, counts and pages narrow by client (D5);
-- the author is stored as given (D12);
-- a vector index is kept under a name, opened by it and deleted by its owner (D9);
-- the crate's CLAUDE.md and its line in mee-pdn's CLAUDE.md describe this design.
-
-An application adopts the crate by depending on it, registering its clients with each graph it makes and writing their data through the interface. pdn-agent, which drives the prototype, changes with it.
+The crate is new, and nothing in mee-pdn depends on it or changes with it. An application adopts it by depending on it, registering its clients with each graph it makes and writing their data through the interface. pdn-agent, which already uses the crate, changes with it.
 
 ## Open Questions
 
 None blocks this change.
 
 - **Does a screen show a change through the engine?** Unresolved, open and non-blocking (ADR-0019, More Information).
-- **Should the graph be kept on disk across restarts?** A start would then write no backlog, at the cost D3 names. Nothing in the interface changes either way.
+- **Encryption at rest on a desktop.** On Android the engine relies on the app's private storage, which other apps cannot read. A desktop has no such sandbox, and whether the graph's files are encrypted there, and with what key, is open. mee-core's agent takes a database encryption password beside its file.
+- **The registry changes between app versions.** A graph kept across restarts is opened with the registry of the app version that opens it, and what becomes of nodes whose type the new registry no longer holds is open. It is part of the wider question of ontology versions, and of data written under different versions of the ontologies, left for the future.
 - **Should an owner remove entries from a kept index?** The vector index spec has an index take entries and be deleted whole. Kept across restarts, an index outlives the data its entries were made from, such as a note deleted or a pod left. Today its owner deletes the index and makes it again.
 - **Type inheritance** may be fragile in edge cases and needs testing on its own (ontology registry, More Information).

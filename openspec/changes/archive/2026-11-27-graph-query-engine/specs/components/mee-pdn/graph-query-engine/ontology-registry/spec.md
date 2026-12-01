@@ -1,6 +1,6 @@
 # Ontology registry
 
-> Proofread by Max (copied from the main spec).
+> Proofread by Max
 
 ## Purpose
 

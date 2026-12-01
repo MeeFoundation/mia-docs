@@ -1,6 +1,6 @@
 # Proposal: graph-query-engine
 
-> **Created by Claude, awaiting proofread.** Not reviewed by a human - do not submit or circulate as approved.
+> Proofread by Max. Edited since to describe the crate as this change implements it, with no earlier version to migrate from; the edits await proofread.
 
 ## Why
 
@@ -16,10 +16,11 @@ The engine is a passive overlay on LadybugDB, used like a database: registered c
 - **Ontology registry.** The graph is typed by mia-ontologies with the application ontology on top, loaded into the graph, a type read as each type it extends. Any code can check a value against its type's shape.
 - **Queries.** A handle reaches only the partitions it was made for, and every client's zone in them. Through it a reader finds, counts and pages through nodes by type, field, subject and the client that wrote them, follows their relations, and reads which types are present in each partition and how much is claimed about each subject. Every result says which partition, client, author, time and device it is from. A handle takes no writes.
 - **Vector index.** An owner indexes texts with vectors it made, and finds the texts nearest to a vector. An index is kept on its device across restarts until its owner deletes it, and it runs on every platform the app is built for, with nothing to install.
+- **Storage.** The graph and the vector indexes are kept in one directory the library client names, and survive the app's restart. On Android that is a directory under `getFilesDir()`, the app's private storage, and its absolute path crosses the uniFFI interface as a string. The engine writes nothing outside it, a bulk load's staging included. A write the process's end cuts short is kept whole or not at all. A client reads the keys its zone holds, with the revision it wrote each with, to bring its zone in step after a start.
 
 ## Out of Scope (deferred)
 
-- **The pod-tools' side:** reading their records, deciding what to write into the engine and when, writing again after a start, and what their records stand for. These belong to the pod-tools, and to the tool-focused crate proposed next.
+- **The pod-tools' side:** reading their records, deciding what to write into the engine and when, bringing their zones in step after a start, and what their records stand for. These belong to the pod-tools, and to the tool-focused crate proposed next.
 - **Whether a screen shows a change through the engine or before it reaches it.** Unresolved, open and non-blocking (ADR-0019, More Information).
 - **An application's use of the engine:** which partitions it makes and what they stand for, which handles each reader gets, what it indexes and how it makes vectors.
 - **Operating conditions with no effect here:** an unstable connection and a device linking late change nothing in the engine, which holds only what its clients write. The others are walked in the design.
@@ -32,6 +33,7 @@ The engine is a passive overlay on LadybugDB, used like a database: registered c
 - `components/mee-pdn/graph-query-engine/ontology-registry`: the types the graph is typed by, and the check of a value against its type.
 - `components/mee-pdn/graph-query-engine/queries`: what the engine answers, and within which partitions.
 - `components/mee-pdn/graph-query-engine/vector-index`: search by meaning over texts and the vectors their owner made.
+- `components/mee-pdn/graph-query-engine/storage`: where the graph and the indexes are kept, and what survives a restart.
 
 ### Modified Capabilities
 
@@ -40,6 +42,5 @@ None.
 ## Impact
 
 - **A new crate in mee-pdn**, `crates/graph-query-engine`, on LadybugDB ([ADR-0001](../../../specs/architecture/adr/0001-ai-assistant-data-storage.md)), which brings a C++ library behind a foreign-function boundary into the workspace, built with its vector extension linked in. The crate is the only code that depends on LadybugDB; none of LadybugDB's types are in its interface.
-- **The crate in the open pull request is the earlier prototype**, in which the engine read each zone's records through an interface the application implemented and brought the graph up to date before each read. It changes to this specification before it merges (design, Migration Plan).
 - **The workspace's build.** LadybugDB comes prebuilt, with the vector extension linked in, as a release of MeeFoundation/ladybug; the workspace's Cargo configuration names the release, and the lbug crate downloads its archive. CI and the rest of mee-pdn do not change.
-- **The SDK** exposes the engine's reads to the app; that is the SDK's change, not this one.
+- **The SDK** exports the engine to the app over uniFFI, its reads and the graph's directory, which crosses as a string, as mee-pdn's mobile host takes its storage directory. That is the SDK's change; this one does not touch the SDK.
