@@ -1,127 +1,172 @@
 # Materialization interface
 
+> Proofread by Max.
+
 ## Purpose
 
-The interface through which a [pod-tool](../../../../architecture/language/pod-tool.md) exposes its data to the graph query engine in a form the graph can hold ([ADR-0019](../../../../architecture/adr/0019-pods-read-through-a-graph-query-engine.md)). A pod-tool registers a materialization through it, and that materialization alone decides what the pod-tool's records stand for in the graph, or that they stand for nothing. The engine applies it on every device the same way, so every member's graph of a pod is built from the same records into the same nodes and relations. The engine depends on no pod-tool: pod-tools are consumers of this interface, and the materializations of the pod-tools the app ships with are specified with those pod-tools, not here.
+The interface through which data enters the graph query engine's graph ([ADR-0019](../../../../architecture/adr/0019-pods-read-through-a-graph-query-engine.md)). Its clients are the producers of that data: [pod-tools](../../../../architecture/language/pod-tool.md) in the app, or any code that wants its data queryable through the ontology. A client registers, and then writes its data as nodes and relations, key by key, into partitions. The engine checks every write against the client's ontology, a second check, beside the client's own, that the client's data and its ontology agree. The engine is the passive side: it validates what it is given, stores it and answers queries over it. It calls no client, reads no record and decides nothing about when data arrives. Turning records into nodes, and deciding when to write them, is the client's.
 
-A pod-tool reflects its data in the structure that suits it. The graph holds that data as nodes and relations in the pod-tool's zone, the part of the pod's graph built from the pod-tool's records. A node is of a type and holds a value of that type's shape, and a relation leads from one node to another. A claim is a node about a subject: the graph values claims as data of high quality, and no pod-tool is obliged to make them. Pod-tools understand each other's data through the types and relations their tool ontologies declare.
-
-The engine hands a materialization the pod-tool's records one key at a time, each record with the key the pod-tool chose, its member, its time, the device it was written on where the record says, and its bytes.
+A partition is a name the application chooses, and the engine gives it no meaning beyond keeping partitions apart. The app gives each pod a partition of its own. A zone is one client's part of one partition: everything that client wrote there. A zone records which client wrote what; it keeps nothing from a reader of its partition, who reads every client's zone in it. A node is of a type and holds a value of that type's shape, and a relation leads from one node to another. A claim is a node about a subject: the graph values claims as data of high quality, and no client is obliged to make them. Clients understand each other's data through the types and relations their ontologies declare.
 
 ## Requirements
 
-### Requirement: A pod-tool exposes its data by registering a materialization
+### Requirement: A client registers before it writes
 
-A pod-tool whose data reaches the graph SHALL register a materialization made of three parts. The first is its kind, which names its zone in every pod. The second is its tool ontology: the types its zone holds, each marked embeddable or not, and the relations its zone holds, each with its name, the type it leads from and the type it leads to. The third is a function that turns the records under one key into the nodes and relations they stand for, or into nothing. What records stand for SHALL be the materialization's alone: the engine SHALL NOT make a node or a relation of a record by any other means, and SHALL read a pod-tool's records only to hand them to that pod-tool's materialization. A pod-tool that registers no materialization SHALL contribute nothing to the graph. Registering a materialization for a kind already registered SHALL replace the earlier one, from the next catch-up on. A view SHALL tell its reader the tool ontologies of the zones it was made for, and no others.
+A client SHALL register with a graph before it writes to it, with its kind and its ontology. Its kind tells it apart from every other client of that graph and names its zone in every partition. Its ontology is the types its zones hold, each marked embeddable or not (and, if possible, "embeddable how?"), and the relations its zones hold, each with its name, the type it leads from and the type it leads to. A registration SHALL hold for the graph it was made with alone. Registering a kind already registered SHALL replace its ontology for the writes that follow. The engine SHALL refuse a write from a kind that is not registered. A reader SHALL be told the ontology of every client registered with the graph.
 
-**Example:** a pod-tool keeping flea-treatment notes registers its materialization, and this is what it makes of one key's records.
+**Example:** a notes pod-tool registers with Alice's graph.
 
 | part | value |
 |---|---|
-| kind | `flea-notes` |
-| tool ontology | one type, `app:Note:v1`, embeddable, and no relation |
-| the records under the key `n1` | one, by Alice, with the bytes "Ginger's flea treatment is due on the 3rd" |
-| what they stand for | the node `n1` of type `app:Note:v1`, about the subject `ginger`, with the value `{"content":"Ginger's flea treatment is due on the 3rd"}`: a claim |
+| kind | `notes` |
+| ontology | one type, `app:Note:v1`, embeddable, and no relation |
 
-#### Scenario: A pod-tool registered while the app runs is read like any other
+#### Scenario: A client registered while the app runs is read like any other
 
-- **WHEN** a pod-tool the engine was not built with, keeping flea-treatment notes as `app:Note:v1`, registers its materialization, and Alice writes the note "Ginger's flea treatment is due on the 3rd"
-- **THEN** a reader of Alice's pod finds that note beside the data of the pod's other pod-tools, with nothing in the reader written for that pod-tool
+- **WHEN** a pod-tool the engine was not built with registers as `notes`, and writes the note "Ginger's flea treatment is due on the 3rd" into the partition of "Ginger"
+- **THEN** a reader of that partition finds the note beside the data of the other clients, with nothing in the reader written for that pod-tool
 
-#### Scenario: A view tells the tool ontologies of its zones and no other
+#### Scenario: A reader is told every registered client's ontology
 
-- **WHEN** two pod-tools of the pod "Ginger" have registered their materializations, Alice's view is made for both zones and Dan's for the second alone
-- **THEN** Alice is told both tool ontologies, with their types and relations, and Dan only the second's
+- **WHEN** two clients have registered with Alice's graph, and a reader of the partition of "Ginger" asks for the ontologies
+- **THEN** it is told both, with their types and relations
 
-#### Scenario: A pod-tool that registers no materialization is not read
+#### Scenario: A write from an unregistered kind is refused
 
-- **WHEN** a pod-tool writes records into a pod and registers no materialization
-- **THEN** a reader of that pod finds none of them, and the zones it is told of do not include that pod-tool's
+- **WHEN** code that has not registered writes a node as the kind `meds`
+- **THEN** the write is refused, and the graph holds nothing of it
 
-### Requirement: A pod-tool reflects its data in the structure that suits it
+### Requirement: A client writes a key at a time, and the engine calls no client
 
-A materialization SHALL return nodes and relations. Each node SHALL have an id of the materialization's choosing, unique within its zone, a type its tool ontology declares, and a value. A node MAY name a subject, by the subject's id, name and type, and a node that names one is a claim. A node that names no subject SHALL be found, counted and followed like any other node. A node MAY name the members of the pod it is for; a node that names none is for every member who may read its zone. Each relation SHALL have a name its tool ontology declares, SHALL lead from a node the same records make, and SHALL lead to a node of the same pod, named by its zone and its id, in the pod-tool's own zone or in another pod-tool's.
+A client SHALL write its data under keys of its own choosing, one zone at a time. A write of a key SHALL replace everything that key held in the zone with the nodes and relations written, and removing a key SHALL take out everything it held. A reader SHALL see a key as it was before a write or as it is after, never part of each. A key written with the same nodes and relations it holds SHALL change nothing. The engine SHALL NOT call a client, read a record or a client's state, or change a zone except by a write to it.
 
-**Example:** a chat pod-tool declares the type `app:Message:v1` and the relation `follows`, from `app:Message:v1` to `app:Message:v1`. A pod-tool that reads text from photos declares `app:UnstructuredText:v1` and the relation `read-from`, from `app:UnstructuredText:v1` to `app:Attachment:v1`. In "Ginger":
+**Example:** the notes pod-tool in the partition of "Ginger" writes each change as it has it.
 
-| zone | key | its records | what they stand for |
-|---|---|---|---|
-| `chat` | `m1` | Alice: "vet on Friday?" | the node `m1`, an `app:Message:v1` about no subject |
-| `chat` | `m2` | Bob: "I'll take her" | the node `m2`, an `app:Message:v1` about no subject, and `m2` `follows` `m1` |
-| `photos` | `p7` | Alice's photo of the vet's invoice | the node `p7`, an `app:Attachment:v1` |
-| `ocr` | `t1` | the text read from `p7` | the node `t1`, an `app:UnstructuredText:v1`, and `t1` `read-from` the node `p7` of the zone `photos` |
+| step | the pod-tool writes | the zone holds |
+|---|---|---|
+| Alice writes "vet on Friday" and "wet food at 07:30" | `n1` and `n2`, one node each | `n1` "vet on Friday", `n2` "wet food at 07:30" |
+| Alice edits `n1` to "vet on Saturday" | `n1`, its new node | `n1` "vet on Saturday", `n2` "wet food at 07:30" |
+| Bob's deletion of `n2` reaches Alice's phone | the removal of `n2` | `n1` "vet on Saturday" |
+
+#### Scenario: A key written again is replaced whole
+
+- **WHEN** a key whose node relates to another node is written again with the node holding a new value and no relation
+- **THEN** the zone holds the node with its new value, and the relation is gone
+
+#### Scenario: A removed key takes out what it held
+
+- **WHEN** a client removes a key
+- **THEN** the zone holds nothing for that key, and everything else in it stays
+
+#### Scenario: The same write twice changes nothing
+
+- **WHEN** a client writes a key with the nodes and relations it already holds
+- **THEN** nothing is added, replaced or taken out
+
+### Requirement: A client reflects its data in the structure that suits it
+
+A write SHALL carry nodes and relations. Each node SHALL have an id of the client's choosing, unique within its zone, a type its client's ontology declares, a value, its author and its time; it MAY name the device it was written on. The author is the member the client attributes the node to, and the engine stores it as given and checks nothing about it. A client that writes on a member's behalf names that member as the author, as the member's own writes do ([why](https://github.com/MeeFoundation/pod-ontologies/blob/main/assistant.md)). A node MAY name a subject, by the subject's id, name and type, and a node that names one is a claim. A node that names no subject SHALL be found, counted and followed like any other node. Each relation SHALL have a name its client's ontology declares, SHALL lead from a node of the same write, and SHALL lead to a node of the same partition, named by its zone and its id, in the client's own zone or in another client's.
+
+**Example:** a chat pod-tool declares the type `app:Message:v1` and the relation `follows`, from `app:Message:v1` to `app:Message:v1`. A pod-tool that reads text from photos declares `app:UnstructuredText:v1` and the relation `read-from`, from `app:UnstructuredText:v1` to `app:Attachment:v1`. In the partition of "Ginger":
+
+| zone | key | what is written |
+|---|---|---|
+| `chat` | `m1` | the node `m1`, an `app:Message:v1` by Alice, "vet on Friday?", about no subject |
+| `chat` | `m2` | the node `m2`, an `app:Message:v1` by Bob, "I'll take her", about no subject, and `m2` `follows` `m1` |
+| `photos` | `p7` | the node `p7`, an `app:Attachment:v1`: Alice's photo of the vet's invoice |
+| `ocr` | `t1` | the node `t1`, an `app:UnstructuredText:v1` read from `p7`, and `t1` `read-from` the node `p7` of the zone `photos` |
 
 #### Scenario: Messages are read with no subject
 
-- **WHEN** the chat pod-tool's materialization turns two messages into the nodes `m1` and `m2`, with `m2` following `m1`
+- **WHEN** the chat pod-tool writes two messages as the nodes `m1` and `m2`, with `m2` following `m1`
 - **THEN** a reader finds both by their type, follows `m2` to `m1`, finds no claim among them, and no subject is made for them
 
-#### Scenario: A direct message is for its two participants
-
-- **WHEN** the chat pod-tool's materialization turns Alice's direct message to Bob into a node for Alice and Bob
-- **THEN** Alice and Bob read the message, and Carol, a member of the same pod, does not
-
-#### Scenario: A relation leads into another pod-tool's zone
+#### Scenario: A relation leads into another client's zone
 
 - **WHEN** the text node `t1` of the zone `ocr` is `read-from` the photo `p7` of the zone `photos`
-- **THEN** a reader that may read both zones follows `t1` to `p7`, and a reader that may read `ocr` alone follows it to nothing
+- **THEN** a reader of the partition follows `t1` to `p7`
 
-### Requirement: The engine depends on no pod-tool
+#### Scenario: The author is the one the client names
 
-The engine SHALL carry no pod-tool's materialization: every materialization it applies SHALL be one a pod-tool registered through this interface. With no pod-tool registered, the engine SHALL load its registry and answer every query, with no zone to read.
+- **WHEN** a client writes a node with Bob as its author, and Alice reads its zone
+- **THEN** the node's author is Bob, and its client is the one whose zone it is in
 
-**Example:** a core of mee-pdn's record store and the engine alone, with no pod-tool. A reader of "Ginger" gets the shape of `mee:PetMedicationRecord:v1`; a find of that type in "Ginger" returns no nodes, and its count is 0. A pod-tool registers its materialization, and the next read of "Ginger" finds that pod-tool's data.
+### Requirement: What does not fit is left out and reported
 
-#### Scenario: The engine answers with no pod-tool registered
+The engine SHALL leave out of the graph, and report to the writer as left out:
 
-- **WHEN** the engine runs with no materialization registered, and a reader asks for a type's shape and for the nodes of a pod
+- a node whose type its client's ontology does not declare or the registry does not hold, or whose value does not fit its type's shape;
+- a node whose id another key of its zone holds;
+- a relation its client's ontology does not declare, and a relation that leads from a node left out or from a node of another type than the one it declares.
+
+What is left out SHALL NOT keep out the nodes and relations written beside it. A relation whose target is not in the graph, or is neither of the type it declares nor of a type that extends it, SHALL be kept, and SHALL lead to nothing until a target of that type is written.
+
+**Example:** a medication pod-tool writes 12 keys, one node of `mee:PetMedicationRecord:v1` each, where the node of key 5 has `{"medication": "not a list"}` for its value and the node of key 6 the type `mee:NoSuchType:v1`. 10 nodes are stored, and the writer is told that keys 5 and 6 were left out, and why.
+
+#### Scenario: Two nodes that do not fit are left out and the other ten are stored
+
+- **WHEN** a client writes 12 keys, one whose node's value does not fit its type and one whose node's type the registry does not hold
+- **THEN** 10 nodes are stored, and the writer is told which 2 were left out
+
+#### Scenario: A time that is not a time costs its own node alone
+
+- **WHEN** a client writes 12 calendar events, in one bulk write and key by key, and the event `e05` starts `next Tuesday`
+- **THEN** 11 events are stored and `e05` is reported as left out, and once `e05` is written starting `2026-11-28T10:00:00Z` it is stored
+
+#### Scenario: A relation to a node not yet written leads to nothing until it is
+
+- **WHEN** the text node `t1` of the zone `ocr` is written `read-from` the photo `p7`, and the zone `photos` holds nothing yet
+- **THEN** `t1` is in the graph, its relation leads to nothing, and it leads to `p7` once the photos pod-tool writes it
+
+### Requirement: Many keys written at once load in bulk
+
+A write of many keys at once into zones that hold nothing yet SHALL load in one bulk load when it brings at least 32 nodes; every other write SHALL be applied key by key, each key in a transaction of its own. A bulk load and the same keys written one at a time SHALL give the same graph. A bulk load that fails SHALL leave nothing it wrote, the subjects it made among them, and its keys SHALL then be applied one at a time, into the graph writing them one at a time gives.
+
+**Example:** with the threshold set to 10, a client writes the keys of five partitions at once, 4 nodes each, into zones that hold nothing yet. None reaches 10 alone; together they bring 20, and load in one bulk load. Each partition then reads the same nodes, relations and subjects as in a graph the same keys were written to one at a time.
+
+#### Scenario: A backlog loads in bulk
+
+- **WHEN** a client writes 40 keys at once into a zone that holds nothing yet, at a threshold of 10
+- **THEN** all 40 load in one bulk load, and read back oldest first, each as it was written
+
+#### Scenario: Many small zones load together
+
+- **WHEN** a client writes 4 keys each into five zones that hold nothing yet, at once, at a threshold of 10
+- **THEN** their 20 nodes load in one bulk load, and each zone reads as it does when its keys are written one at a time
+
+#### Scenario: Bulk-loaded and key-by-key are the same graph
+
+- **WHEN** the same 40 keys, with relations between their nodes, are written in bulk into one graph and one at a time into another
+- **THEN** both return the same nodes, relations, subjects, finds and counts
+
+#### Scenario: A bulk load that fails after writing leaves nothing
+
+- **WHEN** 40 claims about 5 subjects are written at once into a zone that holds nothing yet, at a threshold of 10, and the bulk load fails after its subjects and nodes are written
+- **THEN** the 40 keys are applied one at a time, each claim is read once, and the claims and the 5 subjects, each with its type, read as they do in a graph the keys were written to one at a time
+
+#### Scenario: A bulk load that cannot stage its files falls back to one key at a time
+
+- **WHEN** 40 notes are written at once into a zone that holds nothing yet, at a threshold of 10, and the temporary directory cannot hold the bulk load's files, as on a full disk
+- **THEN** the 40 keys are applied one at a time, and each note is read once
+
+### Requirement: Partitions are the application's
+
+Every write SHALL name the partition it is in, and the engine SHALL give a partition no meaning beyond keeping it apart from the others: it does no sync and knows no members. What partitions stand for is the application's: a pod each, a person's private data, or one partition for everything. The engine's interface MAY call its partitions pods. Data some readers may not read SHALL be written to a partition of its own, which their handles are not made for, or not written to the graph at all; the engine SHALL have no access rule of its own on a node or a zone. A node id in two partitions SHALL be two nodes.
+
+**Example:** the app gives each pod a partition of its own and writes a pod's data only into the graphs of that pod's members. The product has no direct messages, so no node of a pod is for some of its members alone ([why](https://github.com/MeeFoundation/pod-ontologies/blob/main/notes/2026-11-27-no-direct-messages.md)); data that were would go into a partition of its own, read only by the handles made for it. A pod-tool that keeps some of its data from the pod's other pod-tools does not write it to the graph.
+
+#### Scenario: The same node id in two partitions is two nodes
+
+- **WHEN** a client writes a node `n1` into the partitions `a` and `b` of one graph
+- **THEN** each partition reads its own `n1`, and removing the key of `n1` in `a` leaves `b`'s
+
+### Requirement: The engine depends on no client
+
+The engine SHALL carry no client: every node and relation in its graph SHALL have been written by a client registered through this interface. With no client registered, the engine SHALL load its registry and answer every query, with nothing to read.
+
+**Example:** the engine opened with no client. A reader gets the shape of `mee:PetMedicationRecord:v1`; a find of that type in the partition of "Ginger" returns no nodes, and its count is 0. A pod-tool registers and writes, and the next read finds its data.
+
+#### Scenario: The engine answers with no client registered
+
+- **WHEN** the engine runs with no client registered, and a reader asks for a type's shape and for the nodes of a partition
 - **THEN** it gets the shape, and no nodes
-
-### Requirement: A key's records are handed over together, oldest first
-
-A materialization SHALL receive every record under a key, oldest first by time and, at the same time, by record id, and what the key holds in the graph SHALL be what the materialization returns for those records. A materialization that needs the newest record alone SHALL take the last; one that merges operations or keeps a history SHALL take them all. A key whose records the materialization turns into nothing SHALL hold nothing, and so SHALL a key no record is under any more. Each node SHALL take its member, its time and its device from the record of its key the materialization names for it, or else from the newest record under its key; its device SHALL be the one that record carries, and it SHALL have none where the record carries none.
-
-**Example:** two pod-tools of "Ginger". The notes pod-tool's materialization takes the newest record under a key; the document pod-tool's merges every operation under a key into one document.
-
-| step | records under `n1` | records under `n2` | records under `d1` | the zones hold |
-|---|---|---|---|---|
-| Alice writes `n1` "vet on Friday" and `n2` "wet food at 07:30" | 1 | 1 | 0 | `n1` "vet on Friday", `n2` "wet food at 07:30" |
-| Alice writes `n1` again: "vet on Saturday" | 2 | 1 | 0 | `n1` "vet on Saturday", `n2` "wet food at 07:30" |
-| `n2` is deleted | 2 | 0 | 0 | `n1` "vet on Saturday" |
-| Alice writes the operation "title: Ginger's diet" under `d1`, then Bob "add: no fish" | 2 | 0 | 2 | `n1` "vet on Saturday", and `d1` "Ginger's diet: no fish" |
-
-#### Scenario: An edited note replaces what its key held
-
-- **WHEN** the notes pod-tool writes a newer record under a key whose note is in the graph
-- **THEN** its materialization receives both records, oldest first, and the zone holds one note for that key, made from the newer record
-
-#### Scenario: A document is made from every operation under its key
-
-- **WHEN** Alice and then Bob write an operation under the document key `d1`
-- **THEN** the document pod-tool's materialization receives both, Alice's first, and the zone holds the one document they merge into
-
-#### Scenario: A deleted record takes out what its key held
-
-- **WHEN** the only record under a key is deleted
-- **THEN** the zone holds nothing for that key, and everything else in it stays
-
-#### Scenario: The member is the record's
-
-- **WHEN** Bob writes a record in a pod-tool's zone, and Alice reads that zone
-- **THEN** the node's member is `bob`, and its pod-tool is the one whose zone it is in
-
-### Requirement: The same records give the same nodes and relations on every device
-
-A materialization registered through this interface SHALL depend on the records alone, never on the device, the reader or the time it runs. The same records SHALL give the same nodes and relations in every member's graph, except that a node for some members alone is only in their graphs, and a graph built again from the records SHALL read the same as the graph it replaces.
-
-**Example:** Bob writes "vet on Friday" and Alice "I'll take her" in the chat of "Ginger". Alice's graph and Bob's, built apart, each hold the same two messages, with the same ids, pod-tool, type, value and member, and the same relation between them; a graph built afresh from Alice's copy of the records reads the same as hers.
-
-#### Scenario: Two members' graphs, built apart, read the same
-
-- **WHEN** Alice and Bob each read a pod-tool's zone of a pod they are both members of, each from a graph of their own
-- **THEN** both read the same nodes and relations
-
-#### Scenario: A graph built again from the records reads the same
-
-- **WHEN** a new graph is built from the records of a zone another graph has caught up with
-- **THEN** both graphs read the same nodes and relations

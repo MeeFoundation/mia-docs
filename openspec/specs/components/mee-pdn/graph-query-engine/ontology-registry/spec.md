@@ -1,5 +1,7 @@
 # Ontology registry
 
+> Proofread by Max
+
 ## Purpose
 
 The types the graph query engine's graph is typed by ([ADR-0019](../../../../architecture/adr/0019-pods-read-through-a-graph-query-engine.md)): one registry, loaded into the graph from layers, mia-ontologies first and the application ontology on top, and read from the graph by everything that needs a type, a shape or a type's generalizations. A registry has five tables: the types, the fields, which type has which field, which type a field's value is, and which type extends which.
@@ -64,3 +66,7 @@ A type, its shape (its fields, and theirs, down to the values), the entity types
 
 - **WHEN** a reader asks for the shape of `mee:PetMedicationRecord:v1`, the entity types and the subject types
 - **THEN** the shape's field `medication` has the shape `Medication`, the entity types hold `PetMedicationRecord`, the subject types hold `Person` and not `PetMedicationRecord`, and a lookup of `NoSuchType` by name is refused
+
+## More Information
+
+- [Max] I am not fully confident about the type inheritance; the original prototypes did not have it emphasized, but the current ontology (combined) makes use of it. This needs to be tested separately, as the dynamic type inference with inheritance may be nore fragile in edge-cases.

@@ -1,6 +1,6 @@
 # Ontology registry
 
-> **Created by Claude, awaiting proofread.** Not reviewed by a human - do not submit or circulate as approved.
+> Proofread by Max (copied from the main spec).
 
 ## Purpose
 
@@ -66,3 +66,7 @@ A type, its shape (its fields, and theirs, down to the values), the entity types
 
 - **WHEN** a reader asks for the shape of `mee:PetMedicationRecord:v1`, the entity types and the subject types
 - **THEN** the shape's field `medication` has the shape `Medication`, the entity types hold `PetMedicationRecord`, the subject types hold `Person` and not `PetMedicationRecord`, and a lookup of `NoSuchType` by name is refused
+
+## More Information
+
+- [Max] I am not fully confident about the type inheritance; the original prototypes did not have it emphasized, but the current ontology (combined) makes use of it. This needs to be tested separately, as the dynamic type inference with inheritance may be nore fragile in edge-cases.

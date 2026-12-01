@@ -2,83 +2,85 @@
 
 ## Context
 
-[ADR-0019](../../../specs/architecture/adr/0019-pods-read-through-a-graph-query-engine.md) puts a graph query engine between the graph database and all code that uses it. The engine is the crate `crates/graph-query-engine`:
+[ADR-0019](../../../specs/architecture/adr/0019-pods-read-through-a-graph-query-engine.md) puts a graph query engine between the graph database and all code that uses it. The engine is the crate `crates/graph-query-engine`. After the changes the Migration Plan lists, it is laid out like this:
 
-- `src/db.rs` holds the graph on LadybugDB, its catch-up, its queries, the loading of the registry and the read handles.
-- `src/materialize.rs` holds the materialization interface and the registry of materializations, which starts empty (D7); `src/record.rs` the interface the engine reads a zone's records through (D11).
-- `src/lib.rs` holds the read interfaces `GraphReader`, `PodGraph` and `GraphView` and the types they return; `src/ontology.rs` the registry, `src/shape.rs` shapes, `src/query.rs` the query builder and `src/conform.rs` the check of a value against a shape.
+- `src/db.rs` holds the graph on LadybugDB: the registrations of its clients, the writes, the bulk load, the queries, the loading of the registry and the read handles.
+- `src/materialize.rs` holds the write interface's types: a client's registration and ontology, nodes, relations, and the report of what a write left out.
+- `src/lib.rs` holds the read interfaces and the types they return; `src/ontology.rs` the registry, `src/shape.rs` shapes, `src/query.rs` the query builder and `src/conform.rs` the check of a value against a shape.
 - `src/vector.rs` holds the vector index.
 - LadybugDB, its vector extension linked in, comes as a release of MeeFoundation/ladybug, which the workspace's Cargo configuration names (D8).
 
-Every scenario in this change's deltas is a test of the crate, on pod-tools its tests define, and the crate's tests need no application.
+Every scenario in this change's deltas is a test of the crate, on clients its tests define, and the crate's tests need no application.
 
-The code was written and tested before this specification, which states what it does.
+The code in the open pull request is the earlier prototype, in which the engine read records and brought the graph up to date before each read. This specification leads the code: the crate changes to it before it merges (Migration Plan).
 
 ## Goals / Non-Goals
 
-**Goals:** specify the engine as a mee-pdn crate that knows nothing of the application built on it: what it does, through which interfaces, and what it is tested to do.
+**Goals:** specify the engine as a mee-pdn crate that knows nothing of the application built on it: a passive overlay on LadybugDB that takes writes from registered clients, checks them against the ontology, stores them and answers queries over them.
 
-**Non-Goals:** the pod-tools' own materializations and writes; an application's use of the engine, and how it keeps records in mee-pdn's record store. The proposal lists them.
+**Non-Goals:** the pod-tools' side, which reads records and decides what to write and when; an application's use of the engine. The proposal lists them.
 
 ## Decisions
 
-### D1. A pod-tool exposes its data through its materialization
+### D1. Clients write into the engine; the engine calls no one
 
-A pod-tool registers a materialization, and it alone decides what the pod-tool's records stand for in the graph, or that they stand for nothing; a pod-tool can keep any of its data out of the graph that way. The engine reads a pod-tool's records only to hand them to that materialization, a key at a time, each record with the key the pod-tool chose, its member, its time, its device where it carries one, and its bytes. What a key holds in the graph is what the materialization makes of the key's records (D12). An edit is a newer record under the same key, and a removal a key whose records stand for nothing, or a key no record is under any more.
+A client writes its data into the engine through the materialization interface, under keys of its own choosing. A write of a key replaces everything the key held with the nodes and relations written, atomically, and a removal takes it out. The engine calls no client, reads no record and changes no zone except by a write to it. Which of its data a client writes, in what shape and when, is the client's: a pod-tool that gets a change writes it into the engine in the background, and keeps out of the graph whatever it chooses.
 
-**Example:** a notes pod-tool's key `n1` holds "vet on Friday", then "vet on Saturday" written later. Its materialization takes the newer record, and its zone holds one note `n1`, "vet on Saturday".
+**Example:** a notes pod-tool's note `n1` is edited from "vet on Friday" to "vet on Saturday". The pod-tool writes `n1` again with the new value, and the zone holds one note `n1`, "vet on Saturday".
 
 **Rejected alternatives:**
 
+- The engine reading each zone's records through an interface the application implements, and bringing the graph up to date before it answers. This was the prototype.
+  - **Cons:** the engine calls out to its clients, like a database that calls a service for its data. It must know when records change, and a read waits for the catch-up. The pod-tool is the first to get a change, so it is the one to write it.
 - Every record a node of its own, with no key.
   - **Cons:** an edited note is read twice, as it was and as it is, and every reader has to work out which is current.
-- The engine reading a pod-tool's records into nodes by a schema of its own.
-  - **Cons:** the engine decides what a pod-tool's data means and what of it is readable, which is the pod-tool's to decide (ADR-0019).
 
-### D2. One graph per identity on a device, with pods and zones as tags
+### D2. One graph, with partitions and zones as tags
 
-Each identity hosted on a device has one graph, holding every pod it reads. Every node, relation, subject and value carries its pod, and every node, relation and value its zone. Every key in the graph is qualified by its pod, written with the pod id's length in front, so no pod id and node id run together into another pair's key. A query across pods is one query over one graph, filtered by pod and zone.
+The application makes a graph and decides what it holds: in the app, one graph per identity on a device, holding every pod its person is in. Every node, relation, subject and value carries its partition, and every node, relation and value its zone, the client that wrote it. Every key in the graph is qualified by its partition, written with the partition's length in front, so no partition name and node id run together into another pair's key. A query across partitions is one query over one graph, filtered by partition.
 
-**Example:** the node `n1` of the pod-tool `notes` in the pod `ginger` is keyed `6:ginger/n1`, and that pod-tool's zone of the pod is `6:ginger/zone/notes`. Alice's graph holds "Ginger" and "Travel" side by side; Bob's, built from the same records of "Ginger", is a graph of his own.
+**Example:** the node `n1` of the client `notes` in the partition `ginger` is keyed `6:ginger/n1`, and that client's zone of the partition is `6:ginger/zone/notes`. Alice's graph holds "Ginger" and "Travel" side by side; Bob's holds "Ginger" as his own notes pod-tool wrote it.
 
 **Rejected alternatives:**
 
 - A graph per pod.
   - **Cons:** a query across pods becomes one query per pod, merged by the reader, and most of each graph is overhead, a pod being small.
 
-### D3. The graph is held in memory and built from the records
+### D3. The graph is held in memory
 
-The graph lives in memory, in the process that reads it, and is built from the records the first time each zone is read after the process starts. Nothing of it is kept across a restart, and nothing needs recovering after a kill: the records are the only state.
+The graph lives in memory, in the process that uses it. Nothing of it is kept across a restart, and nothing needs recovering after a kill. After a start, each client writes its data into the graph again, in bulk (D4).
 
-**Example:** the app starts on Alice's phone and opens "Ginger". The first read catches up every zone it reads from the records the phone holds; when the app is killed, the graph goes with it, and the next start builds it again.
+**Example:** the app starts on Alice's phone. Its pod-tools write what they hold of "Ginger" and "Travel" into a new graph. When the app is killed, the graph goes with it.
 
 **Rejected alternatives:**
 
 - A graph kept on disk across restarts.
-  - **Pros:** a start reads no backlog.
-  - **Cons:** after a kill in the middle of a catch-up, the graph on disk and the records disagree, and the engine needs a way to tell how far the graph got.
+  - **Pros:** a start writes no backlog.
+  - **Cons:** after a kill, each client needs a way to tell how far the graph got, and what it holds that the client no longer does. Open (Open Questions).
 
-### D4. A backlog loads in bulk; after it, one key per transaction
+### D4. Many keys written at once load in bulk; otherwise one key per transaction
 
-A zone with nothing applied yet that brings at least 32 nodes loads its nodes and relations in one bulk load: rows are staged as CSV files in a temporary directory and copied into the graph's tables. Zones with nothing applied yet caught up together load in one bulk load when there are at least 2 of them and 32 nodes between them. Every other key is applied in a transaction of its own, its nodes and relations together. A bulk load that fails clears what it loaded of its zones, and their keys are applied one by one.
+A write of many keys at once into zones that hold nothing yet loads in one bulk load when it brings at least 32 nodes: rows are staged as CSV files in a temporary directory and copied into the graph's tables. Every other key is applied in a transaction of its own, its nodes and relations together. A bulk load that fails clears what it loaded, and its keys are applied one at a time.
 
-**Example:** 500 pods of 10 records each, new to the graph, load in one bulk load of 5,000 nodes; the 5,001st record, written later, is applied on its own.
+**Example:** after a start, the pod-tools write 500 pods of 10 notes each into an empty graph, and they load in one bulk load of 5,000 nodes. The note written next is applied on its own.
 
 **Rejected alternatives:**
 
 - Every key applied on its own.
   - **Cons:** each key's transaction commits on its own, some 50 ms a key on a phone's storage, so a backlog of 5,000 keys takes about 4 minutes.
 
-### D5. A handle's pods and zones are fixed when it is made
+### D5. A handle's partitions are fixed when it is made
 
-A reader gets a handle from the code that serves it, made for a set of pods and, in each, the zones the reader may read. Every query through the handle is filtered to those pods and zones, and no query names others.
+A reader gets a handle from the code that serves it, made for a set of partitions. Every query through the handle is filtered to those partitions, and no query names others. A handle reads every client's zone in its partitions; a query can narrow to one client's zone, to ask what that client wrote.
 
-**Example:** the assistant's view of "Ginger" and "Travel" reads those two pods. A question that mentions a third pod still reads only those two.
+**Example:** a question across Alice's pods reads through a handle made for "Ginger" and "Travel". A question that mentions a third pod still reads only those two. The `meds` pod-tool, reading in "Ginger", reads the `notes` pod-tool's notes there too.
 
 **Rejected alternatives:**
 
-- The pods named in each query.
+- The partitions named in each query.
   - **Cons:** whatever drives the query, a model reading a person's words among them, could name a pod its person did not let it read.
+- Handles made for some zones of a partition alone.
+  - **Cons:** the product has no reader that may read some of a pod's data and not the rest. A zone records which client wrote what. A client that keeps some data from the pod's other clients does not write it to the graph.
 
 ### D6. Types are read from the registry in the graph
 
@@ -91,23 +93,25 @@ The registry is loaded into the graph once, when the graph is made, and every ty
 - Each reader reading the registry's files.
   - **Cons:** two places a type comes from, which can disagree.
 
-### D7. The engine depends on no pod-tool
+### D7. Clients register with a graph, and the engine depends on none
 
-The engine carries no materialization of its own. Every pod-tool registers its materialization through the engine's interface, from its own code, which depends on the engine, never the reverse. The record store and the engine build and answer with no pod-tool present.
+A client registers with a graph before it writes, with its kind and its ontology: the types its zones hold, each marked embeddable or not, and the relations, each with its name, from-type and to-type. A registration holds for that graph alone, and the engine refuses a write from a kind not registered with it. Registration tells clients apart, the way a service gets a key of its own from a database it shares with others, and checks every write against the client's ontology, a second check, beside the client's own, that its data and its ontology agree. The engine carries no client: every client registers from its own code, which depends on the engine, never the reverse.
 
-**Example:** mee-pdn built with the record store and the engine alone answers a reader's query for the shape of `mee:PetMedicationRecord:v1` and finds no nodes in any pod. A pod-tool registering its materialization makes that pod-tool's data readable with no change to the engine.
+**Example:** mee-pdn built with the engine alone answers a reader's query for the shape of `mee:PetMedicationRecord:v1` and finds no nodes. A pod-tool that registers and writes makes its data readable with no change to the engine.
 
 **Rejected alternatives:**
 
-- The engine carrying the materializations of the pod-tools an application ships with.
-  - **Pros:** no registration step for the pod-tools an application ships with.
-  - **Cons:** the engine depends on those pod-tools and changes with each of them, and a pod-tool built in reads differently from one registered later.
+- One registry for the whole process. This was the prototype.
+  - **Cons:** two graphs in one process share every registration, and a client registered for one is taken as registered for the other.
+- The engine carrying the ontologies of the pod-tools an application ships with.
+  - **Pros:** no registration step for those pod-tools.
+  - **Cons:** the engine depends on those pod-tools and changes with each of them.
 
 ### D8. The engine owns the graph database
 
 The crate is the only code that depends on LadybugDB. Its interfaces carry none of LadybugDB's types, its query language or its schema, and no code outside it opens a LadybugDB database, for the graph or for anything else. The crate pins LadybugDB's version and links it as a release of MeeFoundation/ladybug: LadybugDB built with the vector extension linked in, for every platform the app is built for, published as immutable GitHub releases with build provenance.
 
-**Example:** an application built on the crate names no `lbug`. Its pod-tools register materializations and check values through the crate, it makes each identity's graph through the crate, and it indexes and searches texts through the crate.
+**Example:** an application built on the crate names no `lbug`. Its clients register and write through the crate, it makes each graph through the crate, and it indexes and searches texts through the crate.
 
 **Rejected alternatives:**
 
@@ -118,22 +122,24 @@ The crate is the only code that depends on LadybugDB. Its interfaces carry none 
   - **Pros:** the engine stays about the graph alone.
   - **Cons:** a second client of LadybugDB outside the engine, which pins the version and links the vector extension a second time, and which a change of database breaks.
 - A connection handed out for queries the engine does not offer.
-  - **Cons:** every caller that takes it depends on the schema and the query language, and can read past the pod filter or write into the graph (ADR-0019).
+  - **Cons:** every caller that takes it depends on the schema and the query language, and can read past the partition filter or write into the graph outside the interface (ADR-0019).
 
-### D9. Search by meaning is an index of its owner's
+### D9. Search by meaning is an index of its owner's, kept on its device
 
-A vector index is a store of its own, apart from the graph, made by an owner that hands it texts with vectors it made. The engine makes no vectors and holds no model. An index lives in a temporary directory of its device, under an HNSW index by cosine distance, takes entries after it is made, and is removed when its owner lets go of it. A search keeps 1,000 candidates as it walks the index: LadybugDB's default of 200 lost the best match among 50,000 vectors that an exact search ranked first, and 500 found it, at 9 ms a search against 5 ms on the bench machine.
+A vector index is a store of its own, apart from the graph, made by an owner that hands it texts with vectors it made. The engine makes no vectors and holds no model. An index is kept in the device's storage under a name its owner gives it, under an HNSW index by cosine distance, takes entries after it is made, and stays across restarts until its owner deletes it; it never syncs. A search keeps 1,000 candidates as it walks the index: LadybugDB's default of 200 lost the best match among 50,000 vectors that an exact search ranked first, and 500 found it, at 9 ms a search against 5 ms on the bench machine.
 
-**Example:** the assistant indexes the texts it derived from Alice's pods, with vectors made by its own model, and asks for the 10 nearest to a question's vector. It gets 10 entries, each with the pod, text and labels it gave.
+**Example:** an owner indexes the texts it derived from Alice's pods, with vectors made by its own model, and asks for the 10 nearest to a question's vector. It gets 10 entries, each with the partition, text and labels it gave. After the app restarts, it opens the index by its name and makes no vector again.
 
 **Rejected alternatives:**
 
+- An index in a temporary directory, removed when its owner lets go of it. This was the prototype.
+  - **Cons:** every start makes every vector again, a model run per text on a phone.
 - Vectors kept on the graph's nodes.
-  - **Cons:** the graph holds what pod-tools reflect, the same on every member's device (materialization interface). An index holds what one owner derived with one model and one model version, and differs from device to device.
+  - **Cons:** the graph holds what clients write, the same for every member who holds the same data. An index holds what one owner derived with one model and one model version, and differs from device to device.
 
 ### D10. Handles take no writes
 
-A handle reads. A pod-tool that writes typed values checks each with the engine's value check (ontology registry), writes its record to the record store, and reads back through the engine what the record stands for.
+A handle reads. Data enters the graph only through the materialization interface, from a registered client. A pod-tool that writes typed values checks each with the engine's value check (ontology registry), writes its record to the record store, and writes into the engine what the record stands for.
 
 **Example:** a pod-tool keeping medication records is asked to record `{"species": "cat"}` as `mee:PetMedicationRecord:v1`. The engine's check refuses it at `value.species`, and the pod-tool writes nothing.
 
@@ -142,65 +148,85 @@ A handle reads. A pod-tool that writes typed values checks each with the engine'
 - The engine writing a record for the pod-tool through the handle.
   - **Cons:** the engine writes records and knows a pod-tool's record format, which ADR-0019 and D7 rule out.
 
-### D11. Records reach the engine through an interface the application implements
+### D11. What does not fit is left out and reported
 
-The engine reads a zone's records through its record-source interface, which the application implements for each zone it hands a handle: every record of that zone, each with the key its pod-tool chose, its member, its time, its device where it carries one, and its bytes, and, where it can tell, a version that grows whenever the zone's records change. The engine takes the member, the time and the device as the application gives them, orders a key's records by time and record id, and keeps nothing of a record but what its materialization makes of it. How the application keeps a pod-tool's records in mee-pdn's record store, and binds each pod-tool to its own records, is the application's.
+The engine leaves out of the graph, and reports to the writer, a node whose type the client's ontology does not declare or the registry does not hold, a value that does not fit its type's shape, a relation the ontology does not declare, and a node whose id another key of its zone holds. What is left out keeps nothing else out. A relation to a node not yet written is kept, and leads to nothing until the node is written.
 
-**Example:** an application keeps the `notes` pod-tool's records in mee-pdn's record store. For the `notes` zone of "Ginger", it hands the engine every record of that pod-tool in "Ginger", 3 of them under the key `n1`, and the version of the pod's store. The engine hands the 3 records to the `notes` materialization, oldest first, and reads none of them again while the version stays the same.
-
-**Rejected alternatives:**
-
-- The engine reading mee-pdn's record store itself.
-  - **Cons:** the engine would know how each application lays out a pod-tool's records in mee-pdn's record kinds, and change with it; and a host other than mee-pdn could not hand it records.
-
-### D12. A materialization receives a key's records and returns typed graph data
-
-A pod-tool reflects its data in whatever structure suits it. Claims are valued as data of high quality, and a pod-tool is not obliged to make them; other pod-tools understand its data through the tool ontologies pod-tools expose and share. A materialization receives every record under a key, oldest first, and returns the graph data they stand for: nodes, each of a type in its tool ontology with a value that conforms to that type's shape, and relations between them. A claim, a typed value about a subject, is one shape among them. A materialization that needs only the newest record takes it; one that merges a document's operations, or keeps a history, takes them all. The engine adds where each node comes from: its pod, its zone, its member, its time, and its device where the record carries one. The queries find nodes by type and field and follow their relations; finding by subject and reading subjects stay, for claims. The specification leads the code here: the engine is changed to D12 before it moves (Migration Plan).
-
-**Example:** a chat pod-tool reflects each message as a node about no subject, linked to the message it follows. A notes pod-tool reflects "Ginger's flea treatment is due on the 3rd" as a claim about the subject `ginger`. A document pod-tool edited by two members at once reflects the document its operations merge into.
+**Example:** a client writes 12 keys, and key 5's value does not fit its type. 11 nodes are stored, and the writer is told key 5 was left out, and why. A client that writes `n1` under the key `b`, while key `a` holds `n1`, is told `n1` was left out, and key `a` keeps it.
 
 **Rejected alternatives:**
 
-- One claim per key, from the key's newest record, as the engine does today.
-  - **Cons:** every pod-tool's data becomes claims. Chat's messages are made claims about a subject named `conversation` that exists only to fill the slot, and a pod-tool that merges operations or keeps a history cannot, since it sees the newest record alone.
+- A write refused whole for one node that does not fit.
+  - **Cons:** one bad record keeps a pod-tool's whole backlog out of the graph.
+- The later write of a duplicate id wins.
+  - **Cons:** two keys clash in silence, and a removal of one key takes the other's node. Better to refuse and let the client choose another id.
 
-### D13. A node may be for some members alone
+### D12. A client reflects its data in the structure that suits it
 
-Not all of a pod-tool's data is for every member. A direct message in a pod's chat is a private conversation between two members, readable only by its participants, and one a member sends to their own agent in a pod's chat area stays theirs alone (mia-ontologies, `app-behavior.md`, "Chat Area" and "Pod Interface"). A materialization names, on such a node, the members it is for, from the records alone. The engine builds the node only into the graphs of those members' identities, with the relations that lead from it; a relation to it from a node every member reads leads to nothing in the other members' graphs. The materialization's output is the same on every device, and only the graphs it lands in differ. Keeping the records themselves off other members' devices is the application's; D13 is what the graph does with whichever records a device holds.
+A client writes nodes and relations in whatever structure suits its data. Each node has an id, a type of the client's ontology, a value of that type's shape, an author, a time and, where the client names one, a device. The author is the member the client attributes the node to, stored as given; a client that writes on a member's behalf names that member. A claim, a node about a subject, is one shape among them: the graph values claims as data of high quality, and no client is obliged to make them. Other clients understand its data through the ontologies clients register. A relation leads from a node of the same write to a node of the same partition, in any client's zone.
 
-**Example:** in "Ginger", Alice sends Bob the direct message "Dan's birthday gift: the blue scarf". The node is in Alice's graph and Bob's, and not in Dan's: Dan's find of `app:Message:v1` in "Ginger" returns the group stream alone.
+**Example:** a chat pod-tool writes each message as a node about no subject, related to the message it follows. A notes pod-tool writes "Ginger's flea treatment is due on the 3rd" as a claim about the subject `ginger`. A document pod-tool edited by two members at once writes the document its operations merge into.
 
 **Rejected alternatives:**
 
-- A materialization that depends on its reader.
-  - **Cons:** the same records give different nodes on different devices, and every catch-up needs the reader, which D1 and the materialization interface rule out.
-- The node in every member's graph, filtered out at query time.
-  - **Cons:** a query path that misses the filter reads every member's direct messages. A node that is not in a graph cannot leak from it.
+- One claim per key, from the key's newest record.
+  - **Cons:** every pod-tool's data becomes claims. Chat's messages are made claims about a subject that exists only to fill the slot.
+
+### D13. Partitions are the application's, and the engine has no access rule of its own
+
+Every write names its partition, and the engine gives a partition no meaning beyond keeping it apart from the others: it does no sync and knows no members. What partitions stand for is the application's: a pod each, a person's private data, or one partition for everything; the interface may call them pods. Data some readers may not read goes into a partition of its own, or is not written to the graph.
+
+**Example:** the app gives each pod a partition of its own and writes a pod's data only into the graphs of that pod's members.
+
+**Rejected alternatives:**
+
+- A node for some members of its pod alone, built only into those members' graphs.
+  - **Cons:** the engine knows members, and a write depends on whose graph it lands in. The product has no direct messages, the case this was for ([why](https://github.com/MeeFoundation/pod-ontologies/blob/main/notes/2026-11-27-no-direct-messages.md)).
+- Access labels on nodes, filtered at query time.
+  - **Cons:** a query path that misses the filter reads what it should not. A partition does the same with the filter every query already has.
 
 ## Operating conditions
 
-- **Several identities on one node** changes the outcome: each identity has a graph of its own (catch-up, "Each identity on a device has one graph for every pod it reads").
-- **One device or several** changes nothing in the engine, which builds each device's graph from the records that device holds, and a materialization depends on the records alone (materialization interface, "The same records give the same nodes and relations on every device").
-- **The process ends without warning, the device restarts:** the graph is in memory (D3), so a kill loses nothing the records do not hold, and the first read after a start pays the catch-up of every zone it reads. A vector index goes with its process too, and its owner makes it again (D9).
-- **The disk fills:** a bulk load stages its rows as files, and a full disk fails it. The engine then takes out what the load wrote and applies the keys one at a time, in memory (catch-up, scenarios on a bulk load that fails).
-- **Clocks disagree, and step back:** a key's records are handed over oldest first by time, so for a materialization that takes the newest record, an edit made on a device whose clock is behind loses to an older edit made elsewhere. The record store orders a key's entries by the same dates, so the graph agrees with the store (Risks).
-- **Membership moves:** which zones a reader's handles are made for is the application's. Nodes of a pod already in an identity's graph stay in memory until the process ends, and a handle reads what it was made for for as long as it is held.
-- **An unstable connection, a device linking late:** no effect. The engine reads only what its device holds; what arrives later is read on the next read.
+- **Several identities on one node** changes the outcome: the application makes each identity a graph of its own, and each client registers with each graph it writes (D2, D7).
+- **One device or several** changes nothing in the engine. Each device's graph holds what its clients wrote; that the same data gives the same graph on every member's device is the clients' (Risks).
+- **The process ends without warning, the device restarts:** the graph is in memory (D3), so a kill loses nothing the clients do not hold, and the clients write their data again after the start. A vector index is kept on disk (D9). The scenarios test an index closed and opened again, not one killed in the middle of a write; what it holds after a kill is what LadybugDB recovers.
+- **The disk fills:** a bulk load stages its rows as files, and a full disk fails it. The engine then takes out what the load wrote and applies the keys one at a time, in memory (materialization interface, scenarios on a bulk load that fails). A vector index's writes fail with LadybugDB's error.
+- **Clocks disagree, and step back:** the engine orders nodes by the time their client gives. Which edit of a key wins is the client's, decided before it writes.
+- **Membership moves:** which partitions a reader's handles are made for is the application's. A partition's data stays in the graph until its clients remove its keys or the process ends.
+- **An unstable connection, a device linking late:** no effect. The engine holds only what its clients write; what reaches the device later is written when it arrives.
 
 ## Risks / Trade-offs
 
-- **Pods kept apart by a filter.** Every query of a shared graph is filtered by pod and zone. A query path that misses the filter reads every pod on the device, so every read path has a test that a pod outside its scope contributes nothing.
-- **Clock order decides edits.** Two members editing one key from devices whose clocks disagree keep the edit with the later date, which may be the earlier one in fact. The record store makes the same choice.
-- **A materialization that depends on the device** makes two members' graphs differ, and nothing detects it.
-- **A first read pays the backlog.** A device with many records builds its graph on its first read after every start.
-- **A vector index is scoped by its owner alone.** A search reaches every entry its owner put in, with no pod filter of the engine's. An owner that indexes a pod its reader may not read lets that reader search it.
+- **Partitions kept apart by a filter.** Every query of a shared graph is filtered by partition. A query path that misses the filter reads every partition on the device, so every read path has a test that a partition outside its scope contributes nothing.
+- **A client that writes differently on different devices** makes two members' graphs differ, and nothing detects it.
+- **A start writes the backlog.** After every start, the clients write all their data into the graph again, in bulk (D3, D4), and a read before they have written sees less.
+- **Data reaches the graph after its client has it.** Another client reads it some milliseconds later, a backlog longer. How a screen hides that is the UI's (ADR-0019).
+- **A vector index is scoped by its owner alone.** A search reaches every entry its owner put in, with no partition filter of the engine's. An owner that indexes a pod its reader may not read lets that reader search it.
+- **A kept vector index can fall out of step** with the data its entries were made from, and keeping it in step is its owner's.
 - **The vector extension's linking.** The extension is merged into the engine's archive, which the lbug crate links whole into every binary built against the crate, an application for Android among them.
 - **LadybugDB from a release.** A build downloads the release's archive for its machine from MeeFoundation/ladybug, which therefore stays public, its releases immutable. The lbug crate checks no digest: a release that cannot change stands in for one. A build for Android names the release's Android archive itself, since the lbug crate picks an archive by the build machine.
 
 ## Migration Plan
 
-The crate is new, and nothing in mee-pdn depends on it or changes with it. An application adopts it by depending on it, registering its pod-tools' materializations and implementing the record-source interface for each zone it reads.
+The crate is new, and nothing in mee-pdn depends on it or changes with it. The crate in the open pull request is the prototype, and changes to this design before it merges:
+
+- the record-source interface, the record type, version tracking, the catch-up before reads and the materialization callback go (D1);
+- clients register with a graph, with kind and ontology, in place of the process-wide registry (D7);
+- the write interface: write a key, remove a key, write many keys at once, each with the report of what was left out (D1, D4, D11);
+- a node id another key of the zone holds is left out (D11);
+- partitions are names the caller gives, the per-member nodes and the per-identity filter go (D13);
+- handles are made for partitions and read every zone in them, and finds, counts and pages narrow by client (D5);
+- the author is stored as given (D12);
+- a vector index is kept under a name, opened by it and deleted by its owner (D9);
+- the crate's CLAUDE.md and its line in mee-pdn's CLAUDE.md describe this design.
+
+An application adopts the crate by depending on it, registering its clients with each graph it makes and writing their data through the interface. pdn-agent, which drives the prototype, changes with it.
 
 ## Open Questions
 
-None. Who may read a pod, and what becomes of a reader's handles when its membership changes, are the application's.
+None blocks this change.
+
+- **Does a screen show a change through the engine?** Unresolved, open and non-blocking (ADR-0019, More Information).
+- **Should the graph be kept on disk across restarts?** A start would then write no backlog, at the cost D3 names. Nothing in the interface changes either way.
+- **Should an owner remove entries from a kept index?** The vector index spec has an index take entries and be deleted whole. Kept across restarts, an index outlives the data its entries were made from, such as a note deleted or a pod left. Today its owner deletes the index and makes it again.
+- **Type inheritance** may be fragile in edge cases and needs testing on its own (ontology registry, More Information).
