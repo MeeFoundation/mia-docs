@@ -4,13 +4,13 @@
 
 ## Purpose
 
-The graph query engine's search by meaning ([ADR-0019](../../../../architecture/adr/0019-pods-read-through-a-graph-query-engine.md)): an index of texts and their vectors that finds the texts nearest to a given vector. An index has an owner, the code that made it, which hands it each text with a vector it made itself: the engine makes no vector and holds no model. Like the graph, an index is the engine's, held by its device alone and never synced; no code outside the engine reaches the database it is kept in.
+The graph query engine's search by meaning ([ADR-0019](../../../../architecture/adr/0019-pods-read-through-a-graph-query-engine.md)): an index of texts and their vectors that finds the texts nearest to a given vector. An index has an owner, the code that made it, which hands it each text with a vector it made itself: the engine makes no vector and holds no model. Like the graph, an index is the engine's, held by its device alone and never synced; no code outside the engine reaches the database it is kept in. Terms as in the engine's [vocabulary](../vocabulary.md).
 
 ## Requirements
 
 ### Requirement: An index holds what its owner puts in it
 
-An index SHALL be made for vectors of one dimension (enforced by the engine; different dimensions will cause an exception) AND model (not enforced by the engine but by application), empty or with entries, and SHALL take more entries after it is made. An entry SHALL be an id, the partition it is from, its text, two labels of the owner's (what kind of text it is, and what a citation of it names) and its vector, and the engine SHALL return an entry's id, partition, text and labels as they were given. A search SHALL reach only the entries its owner put into that index: nothing of the graph, and nothing of another index.
+An index SHALL be made for vectors of one dimension (enforced by the engine; different dimensions will cause an exception) AND model (not enforced by the engine but by application), empty or with entries, and SHALL take more entries after it is made. An entry SHALL be an id, the partition it is from, its text, two labels of the owner's (what kind of text it is, and what a citation of it names) and its vector, and the engine SHALL return an entry's id, partition, text and labels as they were given. A search SHALL reach only the entries its owner put into that index: nothing of the graph, and nothing of another index. An entry added with an id the index holds SHALL replace it, and an owner SHALL be able to remove entries by id, so an index holds nothing its owner has superseded.
 
 **Example:** an index of 3 dimensions, made with three entries.
 
@@ -24,6 +24,11 @@ An index SHALL be made for vectors of one dimension (enforced by the engine; dif
 
 - **WHEN** an index is made with 200 entries, and one entry is added whose vector is unlike any of theirs
 - **THEN** a search for that vector finds the added entry first, and the index holds 201
+
+#### Scenario: An entry is replaced by its id and removed
+
+- **WHEN** an index holds the entries `a` and `b`, `a` is added again with a new text, and then `a` is removed
+- **THEN** a search finds the new `a` while it is there, and `b` alone once it is removed
 
 #### Scenario: An index made empty takes its first entries
 
@@ -59,7 +64,7 @@ The engine SHALL carry the graph database's vector search in its own build, on e
 
 ### Requirement: An index is kept on its device until its owner deletes it
 
-An index SHALL be held by the device it was made on and SHALL NOT sync. It SHALL be kept, with its entries, in the directory the library client names ([storage](../storage/spec.md)), under a name its owner gives it, across restarts of the app, until its owner deletes it. An owner SHALL open a kept index by its name and find it as it left it, its dimension included. Deleting an index SHALL leave nothing of it on the device. Keeping an index in step with the data its entries were made from is its owner's, not the engine's.
+An index SHALL be held by the device it was made on and SHALL NOT sync. It SHALL be kept, with its entries, in the directory the library client names ([storage](../storage/spec.md)), under a name its owner gives it, across restarts of the app, until its owner deletes it. An owner SHALL open a kept index by its name and find it as it left it, its dimension included. Deleting an index SHALL leave nothing of it on the device, and an owner SHALL delete one by its name without opening it. An index whose making was cut short SHALL open as a new, empty one. Keeping an index in step with the data its entries were made from is its owner's, not the engine's.
 
 **Example:** Alice's phone and her laptop each keep an index of their own, made from what each device holds. When the app on the phone restarts, its owner opens the phone's index by its name, with all its entries, and makes no vector again; when the owner deletes it, its files are gone.
 

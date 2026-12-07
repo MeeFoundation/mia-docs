@@ -1,16 +1,16 @@
 # Ontology registry
 
-> Proofread by Max
+> Proofread by Max. Edited since: the engine's vocabulary is linked, a `null` is no value, the library client provides the registry's layers, a timestamp is held to the microsecond, and a type with no fields takes `{}` alone; the edits await proofread.
 
 ## Purpose
 
-The types the graph query engine's graph is typed by ([ADR-0019](../../../../architecture/adr/0019-pods-read-through-a-graph-query-engine.md)): one registry, loaded into the graph from layers, mia-ontologies first and the application ontology on top, and read from the graph by everything that needs a type, a shape or a type's generalizations. A registry has five tables: the types, the fields, which type has which field, which type a field's value is, and which type extends which.
+The types the graph query engine's graph is typed by ([ADR-0019](../../../../architecture/adr/0019-pods-read-through-a-graph-query-engine.md)): one registry, loaded into the graph from layers, mia-ontologies first and the application ontology on top, and read from the graph by everything that needs a type, a shape or a type's generalizations. A registry has five tables: the types, the fields, which type has which field, which type a field's value is, and which type extends which. Terms as in the engine's [vocabulary](../vocabulary.md).
 
 ## ADDED Requirements
 
 ### Requirement: The registry is loaded layer on layer, and a broken one is refused whole
 
-The graph SHALL be typed by one registry loaded from layers in order, mia-ontologies first and the application ontology on top. A later layer MAY use and extend the types of an earlier one, and SHALL NOT define a type or a field that is already defined, by an earlier layer or by itself. A registry SHALL be refused whole, and nothing of it loaded, when a type or a field is defined twice, when a relation names a type or a field the registry does not hold, or when a field a type has carries no value type.
+The graph SHALL be typed by one registry loaded from layers in order, mia-ontologies first and the application ontology on top. The library client SHALL provide the layers when it opens the graph; the engine SHALL carry no registry of its own. A later layer MAY use and extend the types of an earlier one, and SHALL NOT define a type or a field that is already defined, by an earlier layer or by itself. A registry SHALL be refused whole, and nothing of it loaded, when a type or a field is defined twice, when a relation names a type or a field the registry does not hold, or when a field a type has carries no value type.
 
 **Example:** the application ontology loaded on top of mia-ontologies holds `app:Message:v1` and `mee:PetMedicationRecord:v1` side by side. The application ontology loaded on top of itself is refused with "type 'app:text-content:v1' is defined twice", its first type.
 
@@ -37,9 +37,9 @@ The registry's relation of a type to the type it extends SHALL be loaded into th
 
 ### Requirement: A value is checked against its type's shape
 
-The engine SHALL check a value against a type's shape for any code that asks, and SHALL refuse it, naming the field at fault, when it has a field the shape does not have, lacks a required field, holds a list where the shape holds one value or one value where it holds a list, or holds a value of the wrong primitive. A date SHALL be written `2026-11-21`; a timestamp SHALL be RFC 3339, or the same date and time with no zone, after a `T` or a space; a decimal SHALL be a finite number of at most 28 digits before the point. It SHALL coerce nothing. A type with no fields SHALL take no value.
+The engine SHALL check a value against a type's shape for any code that asks, and SHALL refuse it, naming the field at fault, when it has a field the shape does not have, lacks a required field, holds a list where the shape holds one value or one value where it holds a list, or holds a value of the wrong primitive. A date SHALL be written `2026-11-21`; a timestamp SHALL be RFC 3339, or the same date and time with no zone, after a `T` or a space, read as UTC, and SHALL be refused when it is finer than a microsecond, since the graph holds no finer one and would cut it; a decimal SHALL be a finite number of at most 28 digits before the point. It SHALL coerce nothing. A `null` SHALL be no value of any primitive: a field with no value is left out of the value, and one the type requires SHALL NOT be. A type with no fields, a subject type, SHALL take the empty value `{}` alone, so a subject is written as a node with no value of its own.
 
-**Example:** a pod-tool keeping medication records checks each value against `mee:PetMedicationRecord:v1` before it writes the record. `{"species": "cat"}` is refused at `value.species`, which `PetMedicationRecord` does not have, and the pod-tool writes nothing.
+**Example:** a pod-tool keeping medication records checks each value against `mee:PetMedicationRecord:v1` before it writes the record. `{"species": "cat"}` is refused at `value.species`, which `PetMedicationRecord` does not have, and the pod-tool writes nothing. The calendar's `{"title": "vet", "starts_at": null}` is refused at `value.starts_at`, which `app:CalendarEvent:v1` requires.
 
 #### Scenario: A value with a field its type does not have is refused
 

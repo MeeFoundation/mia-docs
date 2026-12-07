@@ -1,6 +1,6 @@
 # Proposal: graph-query-engine
 
-> Proofread by Max. Edited since to describe the crate as this change implements it, with no earlier version to migrate from; the edits await proofread.
+> Proofread by Max.
 
 ## Why
 
@@ -12,10 +12,10 @@ The engine is a passive overlay on LadybugDB, used like a database: registered c
 
 ## What Changes
 
-- **Materialization interface.** The engine's write interface. A client, a pod-tool or any other producer of data, registers with a graph, with its kind and its ontology, and then writes its data under keys of its own choosing: a write replaces what a key held, and a removal takes it out. A client reflects its data as nodes and relations in the structure that suits it; a claim, a node about a subject, is one shape among them. Every write names its partition, which the application chooses and may call a pod. What does not fit the client's ontology is left out and reported to the writer, and many keys written at once load in bulk. The engine depends on no client.
+- **Materialization interface.** The engine's write interface. A client, a pod-tool or any other producer of data, registers with a graph, with its kind and its ontology, and then writes its data under keys of its own choosing: a write replaces what a key held, and a removal takes it out. A client reflects its data as nodes and relations in the structure that suits it; a claim, a node about a subject, is one shape among them, and a subject is a node its client writes. Every write names its partition, which the application chooses and may call a pod. What does not fit the client's ontology is left out and reported to the writer, and many keys written at once load in bulk. The engine takes nothing out by a rule of its own: a client removes what it wrote, key by key or all at once when it leaves, and the application removes a partition whole. The engine depends on no client.
 - **Ontology registry.** The graph is typed by mia-ontologies with the application ontology on top, loaded into the graph, a type read as each type it extends. Any code can check a value against its type's shape.
 - **Queries.** A handle reaches only the partitions it was made for, and every client's zone in them. Through it a reader finds, counts and pages through nodes by type, field, subject and the client that wrote them, follows their relations, and reads which types are present in each partition and how much is claimed about each subject. Every result says which partition, client, author, time and device it is from. A handle takes no writes.
-- **Vector index.** An owner indexes texts with vectors it made, and finds the texts nearest to a vector. An index is kept on its device across restarts until its owner deletes it, and it runs on every platform the app is built for, with nothing to install.
+- **Vector index.** An owner indexes texts with vectors it made, replaces and removes them by id, and finds the texts nearest to a vector. An index is kept on its device across restarts until its owner deletes it, and it runs on every platform the app is built for, with nothing to install.
 - **Storage.** The graph and the vector indexes are kept in one directory the library client names, and survive the app's restart. On Android that is a directory under `getFilesDir()`, the app's private storage, and its absolute path crosses the uniFFI interface as a string. The engine writes nothing outside it, a bulk load's staging included. A write the process's end cuts short is kept whole or not at all. A client reads the keys its zone holds, with the revision it wrote each with, to bring its zone in step after a start.
 
 ## Out of Scope (deferred)
