@@ -4,17 +4,21 @@ date: 2026-12-08
 ---
 # Pod-tools write, replace and remove their own graph data, and write it again from the records when it is lost
 
-> **Created by Claude, awaiting proofread by Max.**
+> **Proofread by Max.**
 
 ## Context and Problem Statement
 
-Readers read pod data through the graph query engine ([ADR-0019](0019-pods-read-through-a-graph-query-engine.md)). Each [pod-tool](../language/pod-tool.md) writes its records into the pod's record store, which syncs among the pod's members. On each device, the pod-tool then reflects its records into the graph: it turns them into nodes and relations and writes them through the engine, one key at a time. A key is the unit a pod-tool writes and replaces, usually everything one record makes. The graph is kept on the device across restarts.
+Readers (any consumer of the query api) read pod data through the graph query engine ([ADR-0019](0019-pods-read-through-a-graph-query-engine.md)). Each [pod-tool](../language/pod-tool.md) writes its records into the pod's record store (KV), which syncs among the pod's members. On each device, the pod-tool then reflects its records into the graph: it turns them into nodes and relations and writes them through the engine, one key at a time. A key is the unit a pod-tool writes and replaces, and the pod-tool chooses it: usually one item, such as a note, with every record written for that item. The graph is kept on the device across restarts.
 
 The graph's data therefore has a lifecycle of its own, beside the records':
 
 * It comes in when a pod-tool reflects a record.
-* It is replaced when the record changes, or when the pod-tool is updated to another ontology.
-* It leaves when a record is deleted, when a pod-tool is taken out of a pod or out of the app, when Alice leaves a pod, and when the app ships another registry of types.
+* It is replaced when the records behind it change, or when the pod-tool is updated to another ontology.
+* It leaves when 
+  - a record is deleted, which leaves the record's tombstone in the record store, 
+  - when a pod-tool is taken out of a pod or out of the app, 
+  - when Alice leaves a pod, 
+  - and when the app ships another registry of types.
 * It has to survive failures: the app dies in the middle of a write, the disk fills, power is lost and the graph's file is damaged, or a second process opens the same graph.
 
 ADR-0019 makes the engine passive: it calls no pod-tool and reads no record. So the engine cannot tell data still wanted from data no longer wanted, or data lost from data never written. Who drives each step of the lifecycle, what each failure leaves behind, and how lost data comes back?
@@ -48,7 +52,7 @@ The engine does only what it is told, and every write it takes is whole or not a
 |---|---|---|
 | Alice writes the note "flea treatment on the 3rd" | the notes pod-tool writes the note's key | the note, about the subject Ginger |
 | Alice edits the note | the notes pod-tool writes the key again | the edited note, under the same node id |
-| an app update changes the notes ontology | the notes pod-tool registers its new ontology, then writes every key again | the same notes, under the same node ids, in the new shape |
+| an app update changes the notes ontology | the notes pod-tool registers its new ontology, then writes every key again | the same notes, under the same node ids, in the new shape (or, deemed just as good - pod-tool invokes full cleanup and then creates the nodes again)|
 | the app is killed while 500 notes are written | nothing at once; the engine drops its own unfinished bulk write when the graph opens | all of a key or none of it, for every key |
 | the app starts again | the notes pod-tool compares its keys with its records, and writes what is missing | all 500 notes |
 | Alice deletes the note, the only one about Ginger | the notes pod-tool removes the note's key, then the subject Ginger it wrote | neither |
@@ -80,7 +84,7 @@ The engine does only what it is told, and every write it takes is whole or not a
   | the app ships another registry of types | the graph is built again, empty, with every pod-tool still registered | the engine, when it opens the graph |
 
 * **Unregistering drops the registration alone.** A pod-tool that wants to leave its data behind clean either removes its keys first, or asks the engine to clear and unregister it in one step. A pod-tool that leaves without either leaves its data behind, and that is its defect.
-* **The graph erases; the record store remembers.** A deleted record stays in the record store as a tombstone, so sync can carry the deletion to other devices. The graph keeps no such history: what it removes is gone.
+* **The record store keeps a tombstone; the graph keeps nothing.** The record store deletes a record by replacing it with a tombstone: the record's content is erased, and what identifies the record stays. The tombstone is never removed, so a device that missed the deletion still converges on it, and the hash chain of the device that wrote the record still leads through it ([ADR-0017](0017-keri-identity-layer.md)). Replacing a claim or an immutable-document is deleting it and writing a new one; a mergeable-document is edited in place. The graph keeps no tombstone: when a record reads as deleted, its pod-tool removes the record's nodes whole. A deletion can later lose acceptance, for example when a device that was revoked wrote it, and the content then comes back; the pod-tool writes the key again, as for any record that arrives. The record store deletes nothing yet: the open change `pods-record-deletion` proposes how it will.
 
 ### Surviving failures
 
@@ -108,7 +112,7 @@ The engine does only what it is told, and every write it takes is whole or not a
   | a second process opens the same graph | the first process's graph, unchanged | the engine, which refuses the second open | nothing to repair; when the first process ends, crash included, the graph is free again |
 
 * **The engine undoes only its own unfinished work.** It drops an unfinished bulk write, finishes a rebuild it started, and builds the graph again when it is opened with another registry. It repairs nothing else. It never judges the graph damaged or out of step with a pod-tool.
-* **A pod-tool notices its own losses.** It compares the keys and revisions the engine holds for it with its records. It can also mark each run of its reflection as started and completed: a run started, never completed and past its timeout means its data is suspect, and the pod-tool writes it again.
+* **A pod-tool notices its own losses.** It compares the keys and revisions the engine holds for it with its records. It can also mark each run of its reflection as started and completed: a run started, never completed and past its timeout means its data is suspect, and the pod-tool writes it again. (If the data sync engine has sync-events, they can potentially be used to trigger the data reconciliation events (key-based, fast))
 * **A graph that cannot be read is the app's to replace.** The engine reports it and touches nothing. The app decides to remove the graph and open a new one, and the pod-tools fill it again.
 * **Every repair is writing again from the records.** A key, a pod-tool's data or the whole graph, whichever is suspect, is written again from the records it was made from. Writing everything again is the repair of last resort, and it is enough for every case above at today's sizes.
 
@@ -122,6 +126,7 @@ The engine does only what it is told, and every write it takes is whole or not a
 * Bad, because a repair or an ontology change writes a whole pod-tool's data again, and for texts searched by meaning, computes every vector again. That is fine at today's sizes and not at every size.
 * Bad, because every pod-tool does its own checking, and one that checks nothing keeps what it lost until the whole graph is built again.
 * Bad, because a node id cannot be kept outside the graph, so everything kept names nodes by pod-tool, key and name instead.
+* Bad, because "pod-tool left -> data gone" prevents cross-tool data reuse.
 
 ## Validation
 
