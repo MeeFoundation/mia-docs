@@ -63,7 +63,7 @@ MAAA -JAA     bt = 0, b = []
 
 What keripy decides about a KEL, the crate decides, and nothing else; keripy's rule for an own event that arrives from another source is the caller's (D3). What ADR-0017 adds on top of KERI — the roles a role statement gives and the weight each role carries (DR-9 to DR-11, DR-14), the limits on a KEL (DR-13), the old witness's receipt on a change of witness (DR-16), stamps (DR-20), what follows from duplicity and records — belongs to the crates that consume this one. The crate hands them what those rules read: the slots that signed an event, the seals it anchors, the witness list it sets, and the rival of an accepted event, answered as likely duplicitous with its signatures unchecked.
 
-The crate is also usable on its own, outside the platform, as an implementation of a KERI subset, a goal set by the organization rather than by the platform's needs. What the subset holds behaves as keripy does, what it does not hold is answered as unsupported, and widening the subset is weighed by its cost rather than taken by default: a case the platform does not need still enters when keripy's tests carry it and it costs little, as the genus-version code a stream carries before a message does. Interaction events and delegation are such cases: ADR-0017 uses neither, keripy's tests carry both, and the crate holds them for compatibility with keripy (D8). The crate stays unpublished while the work on it goes on; once it is done, publishing it as a standalone implementation of a KERI subset is likely.
+The crate is also usable on its own, outside the platform, as an implementation of a KERI subset, a goal set by the organization rather than by the platform's needs. What the subset holds behaves as keripy does, but for the 4 deviations the conformance spec lists with their reasons (D7 to D9), what it does not hold is answered as unsupported, and widening the subset is weighed by its cost rather than taken by default: a case the platform does not need still enters when keripy's tests carry it and it costs little, as the genus-version code a stream carries before a message does. Interaction events and delegation are such cases: ADR-0017 uses neither, keripy's tests carry both, and the crate holds them for compatibility with keripy (D8). The crate stays unpublished while the work on it goes on; once it is done, publishing it as a standalone implementation of a KERI subset is likely.
 
 **Example:** who checks what in a rotation of an identity KEL that the laptop and the phone sign.
 
@@ -114,9 +114,15 @@ Key state is an immutable value. Accepting an event is a function that returns t
 **Example:** a node folding a stored KEL after a restart, in the shape the crate offers.
 
 ```
-let state = events
-    .iter()
-    .try_fold(KeyState::unestablished(aid), |state, event| state.accept(event, &inputs))?;
+// a remote validator's fold: the key state and the accepted events, or the first verdict
+let (state, accepted) = fold(&stored_messages, &delegator_events)?;
+
+// what fold does with each message, from the key state so far (None before the inception)
+let next = KeyState::accept(state.as_ref(), &message, Context {
+    accepted: &accepted,
+    delegator: &delegator_events,
+    validator: Validator::Remote,
+})?;
 ```
 
 **Rejected alternatives:**
@@ -171,7 +177,7 @@ The crate verifies Ed25519 and P-256 signatures, transferable and non-transferab
 
 ### D7. Thresholds as counts or clause lists; configuration traits limited to `EO`
 
-A threshold is a hexadecimal count or a list of one or more clauses of fractional weights, every clause met. A nested weight map is refused as unsupported. The configuration trait `EO` is read from an inception; any other trait, and any trait in a rotation, is refused as unsupported.
+A threshold is a hexadecimal count or a list of one or more clauses of fractional weights, every clause met. A key counts once toward a threshold, the current one and the prior next one alike, however many codes its signature comes under; keripy counts the signature under each code apart, and the corpus lists the deviation (`key-counted-once` and `next-key-counted-once` in `tests/support/crate_kels.rs`), since a threshold counts the keys that sign. A nested weight map is refused as unsupported. The configuration trait `EO` is read from an inception; any other trait, and any trait in a rotation, is refused as unsupported.
 
 **Example:** the thresholds keripy's `test_weighted` steps through, all read by the crate.
 
@@ -192,10 +198,13 @@ rotation 3: [["1/2","1/2","1/2"],["1/1","1/1"]]   "1/1" weighs as "1"
   - **Cons:** no case of ADR-0017 uses them, nor any keripy test within the subset.
 - `DND`, `DID`, `RB` and `NRB`
   - **Cons:** each changes what is accepted, none is used, and a trait half-honoured is worse than one refused.
+- Counting a signature under each code apart, as keripy does
+  - **Pros:** keripy's answer.
+  - **Cons:** one committed key signing under `E` and `2E` rotates an AID whose next threshold asks for 2, so a thief holding one pre-rotated key does what the threshold gives to 2.
 
 ### D8. A delegation is approved by a key event seal, found among the delegator's accepted events
 
-A `dip` or `drt` is accepted once an accepted event of the delegator's KEL anchors a key event seal `{i, s, d}` of it. The caller gives the delegator's accepted events with the delegated event; the seal source couple attached to the delegated event names which of them to look in, and without it the crate looks through all of them and accepts the delegated event once it finds the approval. keripy holds a delegated event without a source couple back until its escrow pass finds the approval; the KERI specification makes the seal in the delegator's KEL the approval and a source couple a reference to it, so the crate's one step is a deviation the corpus lists with that reason (`unsourced-delegation` in `tests/support/crate_kels.rs`). The approving event may be an interaction event or a rotation; a rotation is how an establishment-only delegator approves. ADR-0017 uses no delegation, and the crate holds it for compatibility with keripy (D2). keripy's own test of delegation approves with an interaction event, so the corpus case of an establishment-only delegator approving with a rotation, on P-256 keys, is the crate's own.
+A `dip` or `drt` is accepted once an accepted event of the delegator's KEL anchors a key event seal `{i, s, d}` of it. The caller gives the delegator's accepted events with the delegated event, and the crate looks through all of them, accepting the delegated event once it finds the approval: a seal source couple attached to the delegated event refers to the approval and decides nothing. keripy reads the couple. It holds a delegated event without one, or with one naming an event that anchors no seal of it, back until its escrow pass finds the approval, and refuses one whose couple names sequence number 0. The KERI specification makes the seal in the delegator's KEL the approval and a source couple a reference to it, so the crate's answers are a deviation the corpus lists with that reason (`unsourced-delegation`, `seal-source-couple-elsewhere` and `seal-source-couple-at-zero` in `tests/support/crate_kels.rs`). The approving event may be an interaction event or a rotation; a rotation is how an establishment-only delegator approves. ADR-0017 uses no delegation, and the crate holds it for compatibility with keripy (D2). keripy's own test of delegation approves with an interaction event, so the corpus case of an establishment-only delegator approving with a rotation, on P-256 keys, is the crate's own.
 
 **Example:** rotation 3 of Bob's establishment-only KEL approves the inception of the AID Bob delegates, `E-delegate`.
 
@@ -203,19 +212,24 @@ A `dip` or `drt` is accepted once an accepted event of the delegator's KEL ancho
 rotation 3, a:      [{"i": "E-delegate", "s": "0", "d": "E-delegate"}]
 E-delegate's dip:   seal source couple attached: sequence number 3, SAID of rotation 3
 outcome:            accepted, once rotation 3 is
+had the couple named rotation 2, or none come with the dip:
+                    accepted all the same, once rotation 3 is
 ```
 
 **Rejected alternatives:**
 
 - A digest seal of the delegated event
   - **Cons:** keripy's `validateDelegation` finds an approval only as a key event seal, so a `dip` approved by a digest seal waits in keripy's escrow for good, and the crate would accept KELs keripy never does.
+- Looking in the event the seal source couple names alone, as keripy does
+  - **Pros:** keripy's answer.
+  - **Cons:** a relay that rewrites the couple holds an approved event back, and keripy's handling of a couple — dropping one that names an event without the seal, refusing one that names sequence number 0 — would move into the caller's escrow.
 - Leaving delegation out, as ADR-0017 uses none
   - **Pros:** less code to keep, and no consumer can take a delegated AID by mistake.
   - **Cons:** a KEL keripy writes with a delegation would be refused as unsupported, keripy's delegation test would leave the corpus, and the crate used on its own would lose a part of KERI; ADR-0017 lists recovery through delegation among its deferred topics.
 
 ### D9. Receipts against the witness list the event falls under; the first accepted event stays
 
-An event of a witnessed KEL needs receipts from the threshold of the witness list it falls under: an inception's own list, and for a rotation the prior list without its cuts and with its adds — the computation keripy's `deriveBacks` does. An event at a taken position never replaces the accepted one: a repeat is a duplicate, and a different event is answered as likely duplicitous before its signatures are checked, as keripy answers it, carrying both events with their signatures and receipts. The crate does not implement superseding recovery.
+An event of a witnessed KEL needs receipts from the threshold of the witness list it falls under: an inception's own list, and for a rotation the prior list without its cuts and with its adds — the computation keripy's `deriveBacks` does. A listed witness's receipt counts as an indexed signature into that list or as a receipt couple attached to the event, and a witness counts once, however many codes its receipt comes under. keripy reads the couples attached to an event only once it accepts the event, and counts a receipt under each code apart; the KERI specification makes a non-transferable witness's couple its receipt and the threshold counts the witnesses that receipt, so the corpus lists both deviations (`receipt-couple` and `witness-counted-once`). An event at a taken position never replaces the accepted one: a repeat is a duplicate, and a different event is answered as likely duplicitous before its signatures are checked, as keripy answers it, carrying the accepted event's SAID and the rival message with its signatures and receipts. The crate does not implement superseding recovery, so it answers keripy's superseding rotation as likely duplicitous, the fourth deviation the corpus lists.
 
 **Example:** rotation 3 of the identity KEL in the corpus cuts witness 0 and adds witness 3, witness threshold 2: the list it sets is witnesses 1, 2 and 3.
 
@@ -231,6 +245,8 @@ An event of a witnessed KEL needs receipts from the threshold of the witness lis
   - **Cons:** keripy accepts the rotation with the new witnesses' receipts alone, and the crate would refuse KELs keripy accepts.
 - Superseding recovery
   - **Cons:** ADR-0017 uses none (DR-3), and it lets a later rotation undo accepted events.
+- Counting a receipt couple attached to the event only once the event is accepted, as keripy does
+  - **Cons:** an event its witnesses receipt by couples waits for good, unless the couples come again in an `rct`.
 
 ### D10. The test suite first: an oracle in a container, a committed corpus
 
@@ -270,7 +286,7 @@ crates/kerita-cesr/
 
 ### D11. A nightly job runs the oracle and the fuzzer
 
-A nightly job builds the oracle's image at the pin, regenerates the corpus, fails on any difference from the committed corpus, folds the crate's KELs in keripy, and fuzzes every target for a fixed time on a pinned nightly toolchain. Fuzzing uses cargo-fuzz in `crates/kerita/fuzz/`, outside the workspace's members, so the nightly toolchain never reaches an ordinary build; an input that crashes the crate is committed under `tests/corpus/fuzz/`, which `just test` replays on the workspace's toolchain. Round-trip properties — read then write gives the same bytes — run as property tests in every ordinary run.
+A nightly job builds the oracle's image at the pin, regenerates the corpus, fails on any difference from the committed corpus, folds the crate's KELs in keripy, and fuzzes every target for a fixed time on a pinned nightly toolchain. Fuzzing uses cargo-fuzz in `crates/kerita/fuzz/`, a member of the workspace: its dependencies come from the workspace's lock, under the audit of `deny.toml`, and the workspace's own build only compiles the targets, which cargo-fuzz runs on the nightly toolchain; an input that crashes the crate is committed under `tests/corpus/fuzz/`, which `just test` replays on the workspace's toolchain. Round-trip properties — read then write gives the same bytes — run as property tests in every ordinary run.
 
 **Example:** the fuzz targets, one per entry point that reads bytes.
 
@@ -285,6 +301,8 @@ A nightly job builds the oracle's image at the pin, regenerates the corpus, fail
 
 - Following keripy's main line head every night
   - **Cons:** a job failing because keripy moved says nothing about the crate, and a byte disagreement with a moving oracle is ambiguous.
+- The fuzz crate outside the workspace, with a lock of its own
+  - **Cons:** a second lock the dependency audit of `deny.toml` does not read.
 - Property tests alone
   - **Pros:** they run on the stable toolchain.
   - **Cons:** they generate from the crate's own types and miss the byte-level edges a coverage-guided fuzzer finds.
@@ -348,7 +366,7 @@ Two conditions change the crate's outcome, and the specs carry both. **An unstab
 - **The specification's table of indexed signatures has no P-256 code** (ADR-0017 DR-2). → The crate uses keripy's codes `E`, `F`, `2E` and `2F`, and the corpus pins them.
 - **The tables of `cesr-rs` may differ from keripy's main line.** → No vector of `cesr-rs` enters the corpus unreproduced (conformance spec).
 - **A P-256 signature with a high S value.** → keripy accepts it (`kel-generated.jsonl`, `test_high_s_signature`), so the crate verifies both forms. ADR-0017 DR-17's low-S rule concerns records, not KEL events.
-- **keripy may disagree with the specification.** → keripy breaks the tie; a deviation of the crate from keripy needs a reason in the specification and a vector, listed in the corpus.
+- **keripy may disagree with the specification.** → keripy breaks the tie; a deviation of the crate from keripy needs a reason in the specification and a vector, listed in the corpus. The conformance spec lists 4: superseding recovery (D9), the seal source couple (D8), a receipt couple attached to the event (D9), and a key or a witness under several codes (D7, D9).
 - **Native CESR is unreadable to a person.** → The annotator (D12).
 - **The oracle needs Python and a container, the fuzzer a nightly toolchain.** → Both stay in their image and their job; an ordinary run needs neither.
 
