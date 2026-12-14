@@ -10,7 +10,7 @@ What the graph query engine answers, and for whom ([ADR-0019](../../../../archit
 
 ### Requirement: A handle reaches only the partitions it was made for
 
-A handle SHALL read only the partitions fixed when it was made, whatever else the graph holds, and SHALL read every client's zone in them. Which partitions a handle is made for is the application's. The same node id in two partitions SHALL be two nodes, each read only through its own partition.
+A handle SHALL read only the partitions fixed when it was made, whatever else the graph holds, and SHALL read every client's zone in them. Which partitions a handle is made for is the application's. The same kind, key and name in two partitions SHALL name two nodes, each read only through its own partition.
 
 **Example:** the app gives each pod a partition. "Ginger" (pod-tools `notes` and `meds`) has Alice, Bob and Dan as members; "Travel" (`notes`) has Alice alone. Bob has written the note "vet on Friday" in "Ginger", Dan a medication record for Ginger, and Alice "passport in the top drawer" in "Travel".
 
