@@ -78,7 +78,7 @@ The crate SHALL read and write the events `icp`, `rot`, `ixn`, `dip`, `drt` and 
 - **THEN** the crate refuses the event as unsupported
 
 ### Requirement: A parse is bounded before it reads
-The crate SHALL take the limits on what it reads from its caller, and SHALL check every group's declared size against them before reading any of the group's content. A group declared larger than a limit, or larger than the bytes present, SHALL be refused without its content being read. The bytes past an event or a message SHALL not be read: a caller's buffer may hold the next message, or bytes that are no text at all.
+The crate SHALL take the limits on what it reads from its caller, and SHALL check every group's declared size against them before reading any of the group's content. A group declared larger than a limit, or larger than the bytes present, SHALL be refused without its content being read. A weighted threshold is one primitive of the body rather than a group, bounded by the body's limit alone, and SHALL be read and checked in time linear in its weights. The bytes past an event or a message SHALL not be read: a caller's buffer may hold the next message, or bytes that are no text at all.
 
 **Example:** a key list declared by a modified node, against a caller's limit of 32 P-256 keys of 12 quadlets each, 384 quadlets.
 
