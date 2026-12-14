@@ -29,7 +29,7 @@ The key state of an [AID](../../../../architecture/language/aid.md) SHALL be det
 - **THEN** the key state names each index that signed once, with the slot its key was committed in
 
 ### Requirement: An inception establishes the key state
-An `icp` or `dip` SHALL establish the AID's key state: its current keys and their threshold, the digests of its next keys and their threshold, its witness list and witness threshold, and its configuration traits. Its prefix SHALL derive from it, as the [encoding](../encoding/spec.md) spec requires of every event the crate reads: a self-addressing prefix its SAID, a basic prefix its one key. The event SHALL be signed by current keys meeting the current threshold. An establishment event that lists a primitive other than a key among its keys, or other than a digest among its next-key digests, SHALL be refused before any signature is checked, as keripy refuses it.
+An `icp` or `dip` SHALL establish the AID's key state: its current keys and their threshold, the digests of its next keys and their threshold, its witness list and witness threshold, and its configuration traits. Its prefix SHALL derive from it, as the [encoding](../encoding/spec.md) spec requires of every event the crate reads: a self-addressing prefix its SAID, a basic prefix its one key. An inception SHALL be at sequence number 0: one at any other SHALL be refused before its position is weighed, whether its AID has a key state or not, as keripy refuses it. The event SHALL be signed by current keys meeting the current threshold. An establishment event that lists a primitive other than a key among its keys, or other than a digest among its next-key digests, SHALL be refused before any signature is checked, as keripy refuses it.
 
 **Example:** the inception of an establishment-only identity, signed by one key, with 3 witnesses.
 
@@ -54,6 +54,10 @@ signed by the phone: 1 >= 1, accepted once 2 of the 3 witnesses' receipts are at
 #### Scenario: An inception whose prefix does not derive from it is refused
 - **WHEN** an inception carries a self-addressing prefix other than its SAID
 - **THEN** the crate refuses it
+
+#### Scenario: An inception past sequence number 0 is refused
+- **WHEN** an inception at sequence number 1 arrives for an AID without key state, or inceptions at sequence numbers 1 and 5 arrive for a basic-prefix AID whose key state is at 2
+- **THEN** the crate refuses each, and answers none as waiting for a prior event or as likely duplicitous
 
 #### Scenario: Another key under a basic prefix is refused
 - **WHEN** an inception names a basic prefix and lists a key other than the prefix
@@ -97,7 +101,7 @@ A `rot` or `drt` SHALL follow the last accepted event: its sequence number one h
 - **THEN** the crate accepts the `drt` as its rotation, asking no delegator's approval
 
 ### Requirement: An AID that commits to no next key takes no further event
-An AID whose latest establishment event lists no next-key digest — abandoned by a rotation that commits to none, or incepted under a non-transferable prefix — SHALL take no further event: a rotation and an interaction event SHALL both be refused, as keripy refuses them, whoever signs them. An event SHALL belong to the AID whose key state it follows: one naming another AID SHALL be refused.
+An AID whose latest establishment event lists no next-key digest — abandoned by a rotation that commits to none, or incepted under a non-transferable prefix — SHALL take no further event: a rotation and an interaction event SHALL both be refused, as keripy refuses them, whoever signs them. An event SHALL belong to the AID whose key state it is given to: one naming another AID SHALL be refused at any sequence number, before its position is weighed, as keripy finds the key state by the event's prefix.
 
 **Example:** an AID abandoned by its rotation 1, and an AID whose next threshold is 0 over one committed digest.
 
@@ -122,6 +126,10 @@ An AID whose latest establishment event lists no next-key digest — abandoned b
 #### Scenario: An event of another AID is refused
 - **WHEN** a rotation follows an AID's latest event and is signed by the key that event committed to, but names another AID
 - **THEN** the crate refuses it
+
+#### Scenario: An event of another AID at a taken position is refused
+- **WHEN** an AID's key state at sequence number 2 is given another AID's rotation at sequence number 1, or another AID's rotation at sequence number 3 is given to a key state at 0
+- **THEN** the crate refuses each, and answers none as likely duplicitous or as waiting for a prior event
 
 ### Requirement: Thresholds are numeric or weighted
 A threshold SHALL be either a number of keys, written in hexadecimal, or a list of weight clauses, each weight a fraction from 0 to 1. A count of 0 SHALL be met by no signature, as keripy's is. A weighted threshold SHALL be met when, in every clause, the weights of the signing keys within that clause add up to at least 1. A clause list of one clause SHALL be met as one clause. A key SHALL count once toward a threshold, the current one and the prior next one alike, however many signatures at its index a message carries and under however many codes; keripy counts a signature under each code apart, a deviation the [conformance](../conformance/spec.md) spec lists. A clause whose weights add up to less than 1, which no signers can meet, SHALL be refused, as keripy refuses it. Any other threshold form, such as nested weight maps, SHALL be refused as unsupported.
@@ -213,7 +221,7 @@ had rotation 1 carried [{"d": "E-delegate"}] instead, a digest seal:
 - **THEN** the crate accepts the `drt`
 
 ### Requirement: An event of a witnessed KEL needs receipts from the witness list it falls under
-An event of a KEL that lists witnesses SHALL be accepted only with valid receipts from at least as many of its witnesses as the witness threshold demands. For an inception, the witnesses SHALL be those it lists. For a rotation, they SHALL be the prior list without the witnesses the rotation cuts and with those it adds, and the threshold SHALL be the rotation's. A receipt by an AID outside that list SHALL count for nothing. A listed witness's receipt SHALL count whether it comes as an indexed signature into the list or as a receipt couple attached to the event, and a witness SHALL count once, however many codes its receipt comes under. keripy reads the couples attached to an event only once it accepts the event, so it holds back an event whose receipts are couples alone, and it counts a receipt under each code apart; both are deviations the [conformance](../conformance/spec.md) spec lists. A witness list SHALL hold no witness twice, and its threshold SHALL be at least 1 and at most the number of witnesses, or 0 when the list is empty; an event breaking either SHALL be refused. A witness's receipt SHALL verify under the key its prefix is, and an event listing a witness whose prefix is no key, such as a self-addressing one, SHALL be refused, as keripy refuses it. Until enough receipts are attached, the crate SHALL answer that the event waits for receipts. The caller SHALL say who checks the event: its controller, the node that created it for an AID it controls; a witness of its AID, given the event by its controller to receipt; or a remote validator, any validator given the event from another node, the validator's own AID's event included, a sibling device's among them. A controller or a witness SHALL accept the event without receipts, as keripy does, so that a witness can give its own; a remote validator SHALL ask for them. keripy holds apart an event of a validator's own, witnessed or delegated AID that arrives from another source; that rule is the caller's, whose transport knows the source, and the crate does not apply it.
+An event of a KEL that lists witnesses SHALL be accepted only with valid receipts from at least as many of its witnesses as the witness threshold demands. For an inception, the witnesses SHALL be those it lists. For a rotation, they SHALL be the prior list without the witnesses the rotation cuts and with those it adds, and the threshold SHALL be the rotation's. A receipt by an AID outside that list SHALL count for nothing. A listed witness's receipt SHALL count whether it comes as an indexed signature into the list or as a receipt couple attached to the event, and a witness SHALL count once, however many codes its receipt comes under. keripy reads the couples attached to an event only once it accepts the event, so it holds back an event whose receipts are couples alone, and it counts a receipt under each code apart; both are deviations the [conformance](../conformance/spec.md) spec lists. A witness list SHALL hold no witness twice, and its threshold SHALL be at least 1 and at most the number of witnesses, or 0 when the list is empty; an event breaking either SHALL be refused before its signatures are counted, as keripy refuses it. A witness's receipt SHALL verify under the key its prefix is, and an event listing a witness whose prefix is no key, such as a self-addressing one, SHALL be refused, as keripy refuses it. Until enough receipts are attached, the crate SHALL answer that the event waits for receipts. The caller SHALL say who checks the event: its controller, the node that created it for an AID it controls; a witness of its AID, given the event by its controller to receipt; or a remote validator, any validator given the event from another node, the validator's own AID's event included, a sibling device's among them. A controller or a witness SHALL accept the event without receipts, as keripy does, so that a witness can give its own; a remote validator SHALL ask for them. keripy holds apart an event of a validator's own, witnessed or delegated AID that arrives from another source; that rule is the caller's, whose transport knows the source, and the crate does not apply it.
 
 **Example:** rotation 3 of an identity KEL cuts witness 0 and adds witness 3, with witness threshold 2: the list it sets is witnesses 1, 2 and 3.
 
@@ -250,8 +258,8 @@ An event of a KEL that lists witnesses SHALL be accepted only with valid receipt
 - **THEN** the crate refuses it
 
 #### Scenario: A witness threshold above the list is refused
-- **WHEN** an inception or a rotation sets witness threshold 2 over one witness
-- **THEN** the crate refuses it
+- **WHEN** an inception or a rotation sets witness threshold 2 over one witness, signed by both its keys or by one of the 2 its threshold asks for
+- **THEN** the crate refuses it, signed in full or not
 
 #### Scenario: A witness list that breaks its rules is refused
 - **WHEN** an inception lists one witness twice, or a rotation cuts a witness not listed or adds one already listed
