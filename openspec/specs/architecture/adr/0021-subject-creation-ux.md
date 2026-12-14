@@ -1,10 +1,10 @@
 ---
-status: accepted
+status: proposed
 date: 2026-12-09
 ---
 # Things that are not members are named by text, kept apart by who named them, and found again by autocompletion
 
-> **Created by Claude, awaiting proofread.** Not reviewed by a human — do not submit or circulate as approved.
+> Proofread by Max.
 
 ## Context and Problem Statement
 
@@ -56,6 +56,7 @@ A later move from option 2 to option 3 stays possible: names already written are
 * Bad, because a thing has no type the app can read. Anything that depended on a thing's type has to find another way: for example, recommending cat forms because a pod is about a cat. Category tags remain for that.
 * Bad, because matching is approximate. A typo or another spelling makes a second name for the same thing until the user picks the right one. One member who names two different cats "Ginger" gets one name for both.
 * Bad, because the decision moves away from the pod ontology's model, where a thing a pod is about is a typed instance with its own URI.
+* Bad, because if "user has no central screen to manage the list of subjects" holds, then there's no unified way for mass edits, like renaming "Husband John" to "Ex-husband John".
 
 ## Validation
 
@@ -76,17 +77,21 @@ The user creates a pod, taps a subject field, and finds it empty. A plus button 
 * Bad, because every new thing costs several screens, and onboarding is worst of all: a new user has to create everything before using it.
 * Bad, because the user must maintain a registry of cats, cars and people that isn't a pod and has no place among pods.
 * Bad, because even as an optional mode beside option 2, the registry and its screens would still have to be built and kept up.
+* Bad, because it can cause problems with transition states like "Create Bob -> Make a claim about Bob in the Pod -> Bob joins Pod" - no we have Bob mee-identity and Bob as created with URI, and it is unclear if they should be merged.
+* Bad, because situations about B making a claim about A's uri:Ginger, and then A leaves, and B has a chunk of A's ontology and URI collection. Claiming outside of your own ontology makes it 'infectious' as it spreads across users in opaque manner.
 
 ### 2. Names, aliases and autocompletion
 
 Described under Decision Outcome.
 
-* Good, because naming costs no extra screens, and the registry of names is implicit.
+* Good, because naming costs no extra screens.
 * Good, because it gives most of the behaviour subjects give, as a user observes it, for a small part of the effort.
 * Good, because it works without AI.
 * Good, because it can grow into option 3 later.
-* Bad, because the app doesn't know a thing's type.
+* Neutral, because the registry of names is implicit.
+* Bad, because the app doesn't know a thing's type (but can still probabilistically infer one: 'A->:petFoodBrand = Acana' -> 'A->:Animal').
 * Bad, because matching is approximate: typos and variant spellings make extra names, and one namer's equal names merge.
+* Bad, because cross-user naming remains problematic: for a family of three - A, B, C, A's "My Daughter C" and B's "My Daughter C" are not the same entity, and there's no matching mechanism at the moment. B is left with the only option to pick "[A's] My Daughter C".
 
 ### 3. Option 2, plus on-device entity recognition
 
