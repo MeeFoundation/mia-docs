@@ -124,7 +124,7 @@ An AID whose latest establishment event lists no next-key digest — abandoned b
 - **THEN** the crate refuses it
 
 ### Requirement: Thresholds are numeric or weighted
-A threshold SHALL be either a number of keys, written in hexadecimal, or a list of weight clauses, each weight a fraction from 0 to 1. A count of 0 SHALL be met by no signature, as keripy's is. A weighted threshold SHALL be met when, in every clause, the weights of the signing keys within that clause add up to at least 1. A clause list of one clause SHALL be met as one clause. A clause whose weights add up to less than 1, which no signers can meet, SHALL be refused, as keripy refuses it. Any other threshold form, such as nested weight maps, SHALL be refused as unsupported.
+A threshold SHALL be either a number of keys, written in hexadecimal, or a list of weight clauses, each weight a fraction from 0 to 1. A count of 0 SHALL be met by no signature, as keripy's is. A weighted threshold SHALL be met when, in every clause, the weights of the signing keys within that clause add up to at least 1. A clause list of one clause SHALL be met as one clause. A key SHALL count once toward a threshold, the current one and the prior next one alike, however many signatures at its index a message carries and under however many codes; keripy counts a signature under each code apart, a deviation the [conformance](../conformance/spec.md) spec lists. A clause whose weights add up to less than 1, which no signers can meet, SHALL be refused, as keripy refuses it. Any other threshold form, such as nested weight maps, SHALL be refused as unsupported.
 
 **Example:** keripy's threshold `[["1/2","1/2","1/2"],["1","1"]]` over 5 keys, the first clause covering keys 0 to 2 and the second keys 3 and 4.
 
@@ -145,6 +145,14 @@ A threshold SHALL be either a number of keys, written in hexadecimal, or a list 
 #### Scenario: A count of 0 is met by no signature
 - **WHEN** an AID whose next threshold is 0 over one committed digest receives a rotation
 - **THEN** the crate answers that the rotation waits for more signatures, whatever signs it
+
+#### Scenario: One key under two codes counts once
+- **WHEN** an inception under count threshold 2 over 2 keys carries one key's signature twice, under the codes `E` and `F`
+- **THEN** the crate answers that it waits for more signatures, where keripy accepts it
+
+#### Scenario: One committed key under two codes counts once toward the next threshold
+- **WHEN** a rotation of an AID whose next threshold is 2 carries one committed key's signature twice, under the codes `E` and `2E`, both exposing its slot
+- **THEN** the crate answers that the rotation waits for more signatures, where keripy accepts it
 
 #### Scenario: A clause no signers meet is refused
 - **WHEN** an inception's current or next threshold is the one clause `["1/2"]`
@@ -172,7 +180,7 @@ An `ixn` in a KEL whose inception carries the `EO` trait SHALL be refused. The `
 - **THEN** the crate refuses it as unsupported
 
 ### Requirement: A delegated event is accepted once the delegator's KEL approves it with a key event seal
-A `dip` or `drt` SHALL be accepted only when an accepted event of the delegator's KEL anchors a [key event seal](../../../../architecture/language/key-event-seal.md) of it — the delegated AID, the delegated event's sequence number and its SAID. The approving event MAY be an establishment event or an interaction event. Without a seal source couple naming the approving event, the crate SHALL look for it among the delegator's accepted events and accept the delegated event once it finds it; keripy holds such an event back until its escrow pass finds the approval, a deviation the [conformance](../conformance/spec.md) spec lists. A [digest seal](../../../../architecture/language/digest-seal.md) of the delegated event SHALL approve nothing. Until such an event is accepted in the delegator's KEL, the crate SHALL answer that the delegated event waits for its delegator's approval, naming the delegator — unless the caller says the event is checked by its controller or by a witness of its AID, as keripy then accepts the event, so that the delegate can ask for its approval. A `drt` SHALL take its delegator from its AID's `dip`.
+A `dip` or `drt` SHALL be accepted only when an accepted event of the delegator's KEL anchors a [key event seal](../../../../architecture/language/key-event-seal.md) of it — the delegated AID, the delegated event's sequence number and its SAID. The approving event MAY be an establishment event or an interaction event. The crate SHALL look for it among the delegator's accepted events, whichever event a seal source couple names and without one, and SHALL accept the delegated event once it finds it: the couple refers to the approval and approves nothing. keripy holds back an event without a couple, or with a couple naming an event that anchors no seal of it, until its escrow pass finds the approval, and refuses one whose couple names sequence number 0; these are deviations the [conformance](../conformance/spec.md) spec lists. A [digest seal](../../../../architecture/language/digest-seal.md) of the delegated event SHALL approve nothing. Until such an event is accepted in the delegator's KEL, the crate SHALL answer that the delegated event waits for its delegator's approval, naming the delegator — unless the caller says the event is checked by its controller or by a witness of its AID, as keripy then accepts the event, so that the delegate can ask for its approval. A `drt` SHALL take its delegator from its AID's `dip`.
 
 **Example:** rotation 1 of Erin's establishment-only KEL approves the inception of an AID Erin delegates, `E-delegate`.
 
@@ -192,6 +200,10 @@ had rotation 1 carried [{"d": "E-delegate"}] instead, a digest seal:
 - **WHEN** a `dip` without a seal source couple arrives after the rotation of its delegator that approves it is accepted
 - **THEN** the crate accepts the `dip`, where keripy holds it back until its escrow pass
 
+#### Scenario: A seal source couple naming another event changes nothing
+- **WHEN** a `dip` whose seal source couple names a rotation of its delegator that anchors no seal of it, or its delegator's inception, arrives after the rotation that approves it is accepted
+- **THEN** the crate accepts the `dip`, where keripy holds back the first until its escrow pass and refuses the second
+
 #### Scenario: A digest seal approves nothing
 - **WHEN** the delegator's KEL anchors only a digest seal of the `dip`
 - **THEN** the crate answers that the `dip` waits for its delegator's approval
@@ -201,7 +213,7 @@ had rotation 1 carried [{"d": "E-delegate"}] instead, a digest seal:
 - **THEN** the crate accepts the `drt`
 
 ### Requirement: An event of a witnessed KEL needs receipts from the witness list it falls under
-An event of a KEL that lists witnesses SHALL be accepted only with valid receipts from at least as many of its witnesses as the witness threshold demands. For an inception, the witnesses SHALL be those it lists. For a rotation, they SHALL be the prior list without the witnesses the rotation cuts and with those it adds, and the threshold SHALL be the rotation's. A receipt by an AID outside that list SHALL count for nothing. A witness list SHALL hold no witness twice, and its threshold SHALL be at least 1 and at most the number of witnesses, or 0 when the list is empty; an event breaking either SHALL be refused. A witness's receipt SHALL verify under the key its prefix is, and an event listing a witness whose prefix is no key, such as a self-addressing one, SHALL be refused, as keripy refuses it. Until enough receipts are attached, the crate SHALL answer that the event waits for receipts. The caller SHALL say who checks the event: its controller, the node that created it for an AID it controls; a witness of its AID, given the event by its controller to receipt; or a remote validator, any validator given the event from another node, the validator's own AID's event included, a sibling device's among them. A controller or a witness SHALL accept the event without receipts, as keripy does, so that a witness can give its own; a remote validator SHALL ask for them. keripy holds apart an event of a validator's own, witnessed or delegated AID that arrives from another source; that rule is the caller's, whose transport knows the source, and the crate does not apply it.
+An event of a KEL that lists witnesses SHALL be accepted only with valid receipts from at least as many of its witnesses as the witness threshold demands. For an inception, the witnesses SHALL be those it lists. For a rotation, they SHALL be the prior list without the witnesses the rotation cuts and with those it adds, and the threshold SHALL be the rotation's. A receipt by an AID outside that list SHALL count for nothing. A listed witness's receipt SHALL count whether it comes as an indexed signature into the list or as a receipt couple attached to the event, and a witness SHALL count once, however many codes its receipt comes under. keripy reads the couples attached to an event only once it accepts the event, so it holds back an event whose receipts are couples alone, and it counts a receipt under each code apart; both are deviations the [conformance](../conformance/spec.md) spec lists. A witness list SHALL hold no witness twice, and its threshold SHALL be at least 1 and at most the number of witnesses, or 0 when the list is empty; an event breaking either SHALL be refused. A witness's receipt SHALL verify under the key its prefix is, and an event listing a witness whose prefix is no key, such as a self-addressing one, SHALL be refused, as keripy refuses it. Until enough receipts are attached, the crate SHALL answer that the event waits for receipts. The caller SHALL say who checks the event: its controller, the node that created it for an AID it controls; a witness of its AID, given the event by its controller to receipt; or a remote validator, any validator given the event from another node, the validator's own AID's event included, a sibling device's among them. A controller or a witness SHALL accept the event without receipts, as keripy does, so that a witness can give its own; a remote validator SHALL ask for them. keripy holds apart an event of a validator's own, witnessed or delegated AID that arrives from another source; that rule is the caller's, whose transport knows the source, and the crate does not apply it.
 
 **Example:** rotation 3 of an identity KEL cuts witness 0 and adds witness 3, with witness threshold 2: the list it sets is witnesses 1, 2 and 3.
 
@@ -220,6 +232,14 @@ An event of a KEL that lists witnesses SHALL be accepted only with valid receipt
 #### Scenario: A receipt from a cut witness counts for nothing
 - **WHEN** the same rotation carries the cut witness's receipt alone
 - **THEN** the crate answers that it waits for receipts
+
+#### Scenario: A receipt couple attached to the event counts
+- **WHEN** an inception under witness threshold 1 carries its one witness's receipt as a couple alone
+- **THEN** the crate accepts it, where keripy holds it back for receipts
+
+#### Scenario: One witness under two codes counts once
+- **WHEN** an inception under witness threshold 2 carries one witness's receipt twice, under the codes `A` and `B`
+- **THEN** the crate answers that it waits for receipts, where keripy accepts it
 
 #### Scenario: A witness accepts the event it is to receipt
 - **WHEN** a witness of an identity is given the identity's rotation by its controller to receipt, with no receipt attached, and the caller says a witness checks it
