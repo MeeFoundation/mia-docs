@@ -7,7 +7,7 @@ How kerita and [kerita-cesr](../../kerita-cesr/crate/spec.md) are held to keripy
 ## Requirements
 
 ### Requirement: The oracle is keripy at one pinned commit, run in a container
-The oracle SHALL be keripy at one commit of its main line, named in one file of the crate, and SHALL run only inside a container image built from that commit, on a base image named by its digest, with the Python packages keripy's install resolves to frozen in one file beside the pin, so that the oracle moves only with the pin. What the oracle produces SHALL be committed as the crate's corpus, so that an ordinary `just test` runs the corpus without Python, a network or a container. A keripy test the oracle harvests that fails SHALL be named in the corpus, since what it built is missing from it, and the corpus check SHALL fail while one is named.
+The oracle SHALL be keripy at one commit of its main line, named in one file of the crate, and SHALL run only inside a container image built from that commit, on a base image named by its digest, with the Python packages keripy's install resolves to frozen in one file beside the pin, so that the oracle moves only with the pin. What the oracle produces SHALL be committed as the crate's corpus, so that an ordinary `just test` runs the corpus without Python, a network or a container. A keripy test the oracle harvests that fails SHALL be named in the corpus, since what it built is missing from it, and the corpus check SHALL fail while one is named. The oracle SHALL record every event a keripy validator is given, through keripy's `Kevery` or through a `Kever` a test drives itself, and a keripy test file the corpus takes KELs from that yields none SHALL fail the regeneration.
 
 **Example:** where the oracle's pieces live and who reads them.
 
@@ -30,6 +30,10 @@ The oracle SHALL be keripy at one commit of its main line, named in one file of 
 #### Scenario: A keripy test that fails is named
 - **WHEN** a keripy test the oracle harvests fails at the pin
 - **THEN** the regenerated corpus names it, and the corpus check fails
+
+#### Scenario: A KEL source that yields no KEL fails the regeneration
+- **WHEN** a keripy test file the corpus takes KELs from yields no KEL, as `test_partial_rotation_v2.py` does when the recorder does not see the `Kever` its test drives
+- **THEN** the regeneration fails, naming the file
 
 ### Requirement: Every corpus vector names its source and its expected outcome
 Every vector of the corpus SHALL name where it came from — a keripy test copied verbatim, a keripy test whose scenario the oracle replayed in KERI 2.00, a generator of the oracle, or a corpus of `cesr-rs` — with the keripy commit, and the file and test or generator it came from. It SHALL hold keripy's outcome and the crate's expected one: the same outcome, or unsupported for a vector outside the subset the crate reads. An event a keripy test builds with keripy's checks turned off, as a test builds one for the key state to refuse, SHALL hold the outcome those checks give, which is how keripy's parser reads it.
