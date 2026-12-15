@@ -32,4 +32,4 @@ Every scenario in this change's deltas is a test of `crates/pod-tools`, on a pod
 ## 4. Gates
 
 - [x] 4.1 `openspec validate --all --strict` and `python3 -I scripts/check-docs.py` pass
-- [ ] 4.2 mee-pdn's CI passes on the pull request
+- [x] 4.2 mee-pdn's CI passes on the pull request
