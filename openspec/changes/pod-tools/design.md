@@ -117,6 +117,7 @@ The host gives Info the ontology's types a claim can carry and the default subje
 ## Risks / Trade-offs
 
 - Every read of a pod's notes reads every operation of every mergeable-document in the pod, and every catch-up reads every claim record. Fine for hundreds of each; thousands will show.
+- Info catches up one pod at a time, so many small pods new to a graph load key by key even where together they are over the graph query engine's bulk threshold. Five new pods of 4 claims each write 20 nodes one key at a time, where pdn-agent's own catch-up, before it moved onto the crate, loaded them in one bulk load.
 - Two members who make a claim under the same id at once each place a record; one stands, by the writers' clocks, and the other is kept and not read.
 - A host in another language reads notes only through its own implementation, held to this one by the shared vectors alone.
 

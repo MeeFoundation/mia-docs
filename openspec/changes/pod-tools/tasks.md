@@ -27,7 +27,7 @@ Every scenario in this change's deltas is a test of `crates/pod-tools`, on a pod
 
 - [x] 3.1 `crates/pod-tools` in mee-pdn, named in the workspace's members, with its tests; nothing else in mee-pdn changes but the member line and the crate's line in `CLAUDE.md`
 - [x] 3.2 The crate passes mee-pdn's lints and checks: `just check` clean, and every crate it uses already in the workspace's lock
-- [ ] 3.3 pdn-agent's Info runs on the crate, its own copy deleted, and its tests pass
+- [x] 3.3 pdn-agent's Info runs on the crate, its own copy deleted, and its tests pass
 
 ## 4. Gates
 
